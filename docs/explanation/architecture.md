@@ -242,11 +242,32 @@ The API is documented using OpenAPI 3.0 (drf-spectacular):
 
 ## Async Tasks (Celery)
 
-Background tasks are handled by Celery:
+Background processing and scheduled maintenance are handled by Celery:
 
 - **Broker**: Redis
-- **Tasks location**: `<app>/tasks.py`
-- **Examples**: Repository generation, package synchronization, alerts
+- **Result Backend**: Redis
+- **Tasks Location**: `<app>/tasks.py`
+
+### Scheduled Maintenance (Celery Beat)
+
+The system includes a pre-configured schedule (`CELERY_BEAT_SCHEDULE`) in `migasfree/settings/celery.py`:
+
+| Task Name | Schedule | Description |
+| :--- | :--- | :--- |
+| `alerts` | Every 10s | Evaluates system alerts and notifications. |
+| `process_notification_queue` | Every 1m | Consumes notification queue messages from Redis into PostgreSQL. |
+| `update_deployment_start_date` | Daily (00:00) | Advances start dates for auto-restarting deployments once completed. |
+| `computers_deployments` | Daily (00:01) | Recalculates computer deployment metrics and live statistics. |
+| `remove_orphan_files_from_external_deployments` | Weekly (Sun 01:00) | Purges orphaned files from external package repositories. |
+| `purge_orphan_attributes` | Weekly (Sun 03:00) | Safely removes unreferenced attributes without active computers or configuration links. |
+
+### Task Highlight: `purge_orphan_attributes`
+
+To prevent data bloat caused by dynamic attributes (such as changing IP addresses, transient logged-in users, or disconnected displays), the `purge_orphan_attributes` task cleans up unused records safely:
+
+1. **Safety Exclusions**: Skips basic property attributes (`SET`, `CID`, `PLT`, `IP`, `PRJ`, `USR`) to preserve core framework invariants.
+2. **Cross-Reference Verification**: Checks all 22 database M2M relationships (including deployments, scopes, domains, attribute sets, schedule delays, singularities, fault definitions, policies, policy groups, application catalog availability, and device mappings) using SQL `NOT EXISTS` clauses.
+3. **Audit & Visibility**: Logged directly via Celery logger and emits a system `Notification` summarizing the number of purged attributes.
 
 ## WebSockets (Channels)
 

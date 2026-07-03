@@ -144,7 +144,7 @@ erDiagram
 
 * **`Project`**: Represents an isolated tenant or scope (e.g., "Windows", "Linux Workstations"). Defines the Package Management System (PMS) used.
 * **`Deployment`**: A software repository configuration. It defines which packages are available, installed, or removed for computers matching specific criteria.
-* **`Attribute`**: Key-value pairs assigned to computers (e.g., `role=server`, `room=101`) used to filter Deployments.
+* **`Attribute`**: Key-value pairs assigned to computers (e.g., `role=server`, `room=101`) used to filter Deployments and target configurations. Orphaned attributes (unassigned and unreferenced) are automatically purged on a weekly schedule by Celery Beat.
 
 ### Client Module
 
