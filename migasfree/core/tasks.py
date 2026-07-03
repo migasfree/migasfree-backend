@@ -21,11 +21,14 @@ import urllib.request
 from datetime import datetime, timedelta
 from urllib.parse import urljoin
 
+import redis
 import requests
 from celery import Celery, shared_task
+from django.db import connection
 from django.db.models import OuterRef, Subquery
 
-from ..utils import get_setting
+from ..client.models import Notification
+from ..utils import get_setting, normalize_line_breaks
 from .decorators import unique_task
 from .models import Deployment, ScheduleDelay
 
@@ -135,10 +138,6 @@ def remove_orphan_files_from_external_deployments():
 
 @shared_task(time_limit=180)
 def process_notification_queue():
-    import redis
-
-    from ..client.models import Notification
-
     con = redis.from_url(CELERY_BROKER_URL)
     messages = []
     while True:
@@ -150,8 +149,6 @@ def process_notification_queue():
 
     if messages:
         # We must normalize like save() method in Notification model
-        from ..utils import normalize_line_breaks
-
         Notification.objects.bulk_create([Notification(message=normalize_line_breaks(msg)) for msg in messages])
         logger.info('Processed %d notifications from Redis queue', len(messages))
 
@@ -159,19 +156,16 @@ def process_notification_queue():
 @shared_task(time_limit=600, soft_time_limit=540)
 def purge_orphan_attributes():
     """
-    Weekly task that removes attributes not associated with any computer
-    and not referenced by any configuration entity (deployments, scopes,
-    domains, attribute sets, schedule delays, singularities, fault
-    definitions, policies, applications, or devices).
+    Weekly task that removes dynamic client attributes (p.sort = 'client')
+    not associated with any computer and not referenced by any configuration
+    entity (deployments, scopes, domains, attribute sets, schedule delays,
+    singularities, fault definitions, policies, applications, or devices).
 
     Attributes belonging to 'basic' properties (SET, CID, PLT, IP, PRJ, USR)
-    are excluded because the Attribute.delete() model method already prevents
-    their deletion.
+    and 'server' properties (tags manually created in the server) are strictly
+    excluded to guarantee that administrative tags and framework invariants
+    are never deleted.
     """
-    from django.db import connection
-
-    from ..client.models import Notification
-
     # All M2M tables and their corresponding FK column to core_attribute
     m2m_tables = [
         ('client_computer_sync_attributes', 'attribute_id'),
@@ -203,18 +197,15 @@ def purge_orphan_attributes():
         for table, col in m2m_tables
     )
 
-    # Also skip server attributes used as tags (referenced via
-    # client_computer_tags.serverattribute_id which maps to the same
-    # core_attribute.id through proxy inheritance).
-    # Skip 'basic' sort properties — their deletion is already blocked
-    # at model level, but excluding them avoids unnecessary work.
+    # Skip 'basic' and 'server' (tags) properties — only clean up dynamic
+    # client attributes ('client' sort) collected during computer syncs.
     sql = f"""
         DELETE FROM core_attribute
         WHERE id IN (
             SELECT a.id
             FROM core_attribute a
             JOIN core_property p ON a.property_att_id = p.id
-            WHERE p.sort != 'basic'
+            WHERE p.sort = 'client'
               AND {not_exists_clauses}
         )
     """

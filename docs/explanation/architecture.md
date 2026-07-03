@@ -265,7 +265,7 @@ The system includes a pre-configured schedule (`CELERY_BEAT_SCHEDULE`) in `migas
 
 To prevent data bloat caused by dynamic attributes (such as changing IP addresses, transient logged-in users, or disconnected displays), the `purge_orphan_attributes` task cleans up unused records safely:
 
-1. **Safety Exclusions**: Skips basic property attributes (`SET`, `CID`, `PLT`, `IP`, `PRJ`, `USR`) to preserve core framework invariants.
+1. **Safety Exclusions**: Only targets dynamic client attributes (`p.sort = 'client'`). Excludes basic attributes (`SET`, `CID`, `PLT`, `IP`, `PRJ`, `USR`) and server attributes (Tags created manually in the administration console) to guarantee administrative tags are never deleted even if temporarily unassigned.
 2. **Cross-Reference Verification**: Checks all 22 database M2M relationships (including deployments, scopes, domains, attribute sets, schedule delays, singularities, fault definitions, policies, policy groups, application catalog availability, and device mappings) using SQL `NOT EXISTS` clauses.
 3. **Audit & Visibility**: Logged directly via Celery logger and emits a system `Notification` summarizing the number of purged attributes.
 
