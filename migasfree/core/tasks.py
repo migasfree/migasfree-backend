@@ -154,3 +154,80 @@ def process_notification_queue():
 
         Notification.objects.bulk_create([Notification(message=normalize_line_breaks(msg)) for msg in messages])
         logger.info('Processed %d notifications from Redis queue', len(messages))
+
+
+@shared_task(time_limit=600, soft_time_limit=540)
+def purge_orphan_attributes():
+    """
+    Weekly task that removes attributes not associated with any computer
+    and not referenced by any configuration entity (deployments, scopes,
+    domains, attribute sets, schedule delays, singularities, fault
+    definitions, policies, applications, or devices).
+
+    Attributes belonging to 'basic' properties (SET, CID, PLT, IP, PRJ, USR)
+    are excluded because the Attribute.delete() model method already prevents
+    their deletion.
+    """
+    from django.db import connection
+
+    from ..client.models import Notification
+
+    # All M2M tables that reference core_attribute.id
+    m2m_tables = [
+        'client_computer_sync_attributes',
+        'client_computer_tags',
+        'core_deployment_included_attributes',
+        'core_deployment_excluded_attributes',
+        'core_scope_included_attributes',
+        'core_scope_excluded_attributes',
+        'core_domain_included_attributes',
+        'core_domain_excluded_attributes',
+        'core_attributeset_included_attributes',
+        'core_attributeset_excluded_attributes',
+        'core_scheduledelay_attributes',
+        'core_singularity_included_attributes',
+        'core_singularity_excluded_attributes',
+        'client_faultdefinition_included_attributes',
+        'client_faultdefinition_excluded_attributes',
+        'app_catalog_policy_included_attributes',
+        'app_catalog_policy_excluded_attributes',
+        'app_catalog_policygroup_included_attributes',
+        'app_catalog_policygroup_excluded_attributes',
+        'app_catalog_application_available_for_attributes',
+        'device_device_available_for_attributes',
+        'device_logical_attributes',
+    ]
+
+    not_exists_clauses = ' AND '.join(
+        f'NOT EXISTS (SELECT 1 FROM {table} WHERE {table}.attribute_id = a.id)'
+        for table in m2m_tables
+    )
+
+    # Also skip server attributes used as tags (referenced via
+    # client_computer_tags.serverattribute_id which maps to the same
+    # core_attribute.id through proxy inheritance).
+    # Skip 'basic' sort properties — their deletion is already blocked
+    # at model level, but excluding them avoids unnecessary work.
+    sql = f"""
+        DELETE FROM core_attribute
+        WHERE id IN (
+            SELECT a.id
+            FROM core_attribute a
+            JOIN core_property p ON a.property_att_id = p.id
+            WHERE p.sort != 'basic'
+              AND {not_exists_clauses}
+        )
+    """
+
+    with connection.cursor() as cursor:
+        cursor.execute(sql)
+        deleted_count = cursor.rowcount
+
+    if deleted_count > 0:
+        msg = f'Purged {deleted_count} orphan attributes (no computers, no cross-references).'
+        logger.info(msg)
+        Notification.objects.create(msg)
+    else:
+        logger.info('No orphan attributes found to purge.')
+
+    return deleted_count

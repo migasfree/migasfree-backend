@@ -66,6 +66,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'migasfree.core.tasks.process_notification_queue',
         'schedule': crontab(minute='*'),
     },
+    'purge_orphan_attributes': {
+        'task': 'migasfree.core.tasks.purge_orphan_attributes',
+        'schedule': crontab(hour=3, minute=0, day_of_week=6),  # Sunday at 03:00
+    },
 }
 
 CHANNEL_LAYERS = {
