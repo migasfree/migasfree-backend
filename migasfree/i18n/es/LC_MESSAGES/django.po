@@ -2037,11 +2037,11 @@ msgstr "Nombre de host"
 
 #: migasfree/mgi/models.py:267 migasfree/mgi/models.py:330
 msgid "Flavour"
-msgstr "Variante"
+msgstr "Sabor"
 
 #: migasfree/mgi/models.py:268
 msgid "Flavours"
-msgstr "Variantes"
+msgstr "Sabores"
 
 #: migasfree/mgi/models.py:295
 msgid "Created At"
@@ -2049,11 +2049,11 @@ msgstr "Creado el"
 
 #: migasfree/mgi/models.py:303 migasfree/mgi/models.py:323
 msgid "Release"
-msgstr "Versión"
+msgstr "Liberación"
 
 #: migasfree/mgi/models.py:304
 msgid "Releases"
-msgstr "Versiones"
+msgstr "Liberaciones"
 
 #: migasfree/mgi/models.py:313
 msgid "Queued"
@@ -2265,7 +2265,7 @@ msgstr "Compilaciones / Estado"
 
 #: migasfree/stats/views/mgi.py:316
 msgid "Flavours / Enabled"
-msgstr "Variantes / Habilitado"
+msgstr "Sabores / Habilitado"
 
 #: migasfree/stats/views/migrations.py:73
 msgid "Migrations / Project"
