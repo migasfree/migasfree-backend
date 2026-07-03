@@ -172,35 +172,35 @@ def purge_orphan_attributes():
 
     from ..client.models import Notification
 
-    # All M2M tables that reference core_attribute.id
+    # All M2M tables and their corresponding FK column to core_attribute
     m2m_tables = [
-        'client_computer_sync_attributes',
-        'client_computer_tags',
-        'core_deployment_included_attributes',
-        'core_deployment_excluded_attributes',
-        'core_scope_included_attributes',
-        'core_scope_excluded_attributes',
-        'core_domain_included_attributes',
-        'core_domain_excluded_attributes',
-        'core_attributeset_included_attributes',
-        'core_attributeset_excluded_attributes',
-        'core_scheduledelay_attributes',
-        'core_singularity_included_attributes',
-        'core_singularity_excluded_attributes',
-        'client_faultdefinition_included_attributes',
-        'client_faultdefinition_excluded_attributes',
-        'app_catalog_policy_included_attributes',
-        'app_catalog_policy_excluded_attributes',
-        'app_catalog_policygroup_included_attributes',
-        'app_catalog_policygroup_excluded_attributes',
-        'app_catalog_application_available_for_attributes',
-        'device_device_available_for_attributes',
-        'device_logical_attributes',
+        ('client_computer_sync_attributes', 'attribute_id'),
+        ('client_computer_tags', 'serverattribute_id'),
+        ('core_deployment_included_attributes', 'attribute_id'),
+        ('core_deployment_excluded_attributes', 'attribute_id'),
+        ('core_scope_included_attributes', 'attribute_id'),
+        ('core_scope_excluded_attributes', 'attribute_id'),
+        ('core_domain_included_attributes', 'attribute_id'),
+        ('core_domain_excluded_attributes', 'attribute_id'),
+        ('core_attributeset_included_attributes', 'attribute_id'),
+        ('core_attributeset_excluded_attributes', 'attribute_id'),
+        ('core_scheduledelay_attributes', 'attribute_id'),
+        ('core_singularity_included_attributes', 'attribute_id'),
+        ('core_singularity_excluded_attributes', 'attribute_id'),
+        ('client_faultdefinition_included_attributes', 'attribute_id'),
+        ('client_faultdefinition_excluded_attributes', 'attribute_id'),
+        ('app_catalog_policy_included_attributes', 'attribute_id'),
+        ('app_catalog_policy_excluded_attributes', 'attribute_id'),
+        ('app_catalog_policygroup_included_attributes', 'attribute_id'),
+        ('app_catalog_policygroup_excluded_attributes', 'attribute_id'),
+        ('app_catalog_application_available_for_attributes', 'attribute_id'),
+        ('device_device_available_for_attributes', 'attribute_id'),
+        ('device_logical_attributes', 'attribute_id'),
     ]
 
     not_exists_clauses = ' AND '.join(
-        f'NOT EXISTS (SELECT 1 FROM {table} WHERE {table}.attribute_id = a.id)'
-        for table in m2m_tables
+        f'NOT EXISTS (SELECT 1 FROM {table} WHERE {table}.{col} = a.id)'
+        for table, col in m2m_tables
     )
 
     # Also skip server attributes used as tags (referenced via
