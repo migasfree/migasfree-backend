@@ -106,7 +106,7 @@ class PackageSet(models.Model, MigasLink):
         if self.store.project.id != self.project_id:
             raise ValidationError(_('Store must belong to the project'))
 
-        for pkg in self.packages:
+        for pkg in self.packages.all():
             if pkg.store.id != self.store.id:
                 raise ValidationError(_('Package %s must be in the store %s') % (pkg.fullname, self.store.name))
 
