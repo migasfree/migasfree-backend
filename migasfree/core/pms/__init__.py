@@ -51,7 +51,7 @@ def get_available_pms():
     discovered_plugins = get_discovered_plugins()
     for item in discovered_plugins:
         pms = item.split('.')[-1]
-        ret.append((pms, f'plugins.{pms}'))
+        ret.append((pms, pms))
 
     return tuple(sorted(ret, key=lambda x: x[0]))
 
@@ -65,7 +65,7 @@ def get_available_mimetypes():
             if class_[0] != 'Pms':
                 ret += class_[1]().mimetype
 
-    return ';'.join(ret)
+    return set(ret)
 
 
 def get_available_extensions():
@@ -84,7 +84,7 @@ def get_available_extensions():
             if class_[0] != 'Pms':
                 ret += class_[1]().extensions
 
-    return sorted(set(ret), key=lambda x: -len(x))
+    return set(ret)
 
 
 def get_available_architectures():
@@ -115,6 +115,9 @@ def get_pms(name):
     if not pms_module:
         return None
 
-    mod = import_module(f'migasfree.core.pms.{pms_module}')
+    if pms_module in ['apt', 'dnf', 'pacman', 'wpt', 'yum', 'zypper']:
+        mod = import_module(f'migasfree.core.pms.{pms_module}')
+    else:
+        mod = import_module(f'migasfree.core.pms.plugins.{pms_module}')
 
     return getattr(mod, name.capitalize())()
