@@ -25,6 +25,7 @@ import migasfree.core.pms.plugins
 from .apt import Apt
 from .dnf import Dnf
 from .pacman import Pacman
+from .pms import Pms
 from .wpt import Wpt
 from .yum import Yum
 from .zypper import Zypper
@@ -62,7 +63,7 @@ def get_available_mimetypes():
     discovered_plugins = get_discovered_plugins()
     for item in discovered_plugins:
         for class_ in inspect.getmembers(sys.modules[item], inspect.isclass):
-            if class_[0] != 'Pms':
+            if issubclass(class_[1], Pms) and class_[1] is not Pms:
                 ret += class_[1]().mimetype
 
     return set(ret)
@@ -81,7 +82,7 @@ def get_available_extensions():
     discovered_plugins = get_discovered_plugins()
     for item in discovered_plugins:
         for class_ in inspect.getmembers(sys.modules[item], inspect.isclass):
-            if class_[0] != 'Pms':
+            if issubclass(class_[1], Pms) and class_[1] is not Pms:
                 ret += class_[1]().extensions
 
     return set(ret)
@@ -100,7 +101,7 @@ def get_available_architectures():
     discovered_plugins = get_discovered_plugins()
     for item in discovered_plugins:
         for class_ in inspect.getmembers(sys.modules[item], inspect.isclass):
-            if class_[0] != 'Pms':
+            if issubclass(class_[1], Pms) and class_[1] is not Pms:
                 ret += class_[1]().architectures
 
     return sorted(set(ret), key=lambda x: -len(x))
