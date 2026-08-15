@@ -1,5 +1,6 @@
 import asyncio
 import urllib.parse
+from contextlib import suppress
 
 import websockets
 from channels.db import database_sync_to_async
@@ -31,6 +32,8 @@ def validate_user_scope(user, computer_id):
 
 
 class TunnelConsumer(AsyncWebsocketConsumer):
+    channel_layer_alias = None
+
     async def connect(self):
         self.computer_id = self.scope['url_route']['kwargs']['computer_id']
 
@@ -66,9 +69,7 @@ class TunnelConsumer(AsyncWebsocketConsumer):
         if username:
             upstream_url += f'&username={urllib.parse.quote(username)}'
 
-        headers = {
-            'X-SSL-Client-CN': f'CN=manager,OU=ADMINS,O={settings.MIGASFREE_FQDN}'
-        }
+        headers = {'X-SSL-Client-CN': f'CN=manager,OU=ADMINS,O={settings.MIGASFREE_FQDN}'}
         try:
             self.upstream = await websockets.connect(upstream_url, additional_headers=headers)
         except Exception:
@@ -85,7 +86,8 @@ class TunnelConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'upstream_task'):
             self.upstream_task.cancel()
         if hasattr(self, 'upstream'):
-            await self.upstream.close()
+            with suppress(Exception):
+                await self.upstream.close()
 
     async def receive(self, text_data=None, bytes_data=None):
         if hasattr(self, 'upstream'):
@@ -106,4 +108,5 @@ class TunnelConsumer(AsyncWebsocketConsumer):
         except asyncio.CancelledError:
             pass
         finally:
-            await self.close()
+            with suppress(Exception):
+                await self.close()
