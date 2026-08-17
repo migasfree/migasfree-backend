@@ -87,6 +87,7 @@ TEMPLATES[0]['OPTIONS']['debug'] = DEBUG
 ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost').split(',')
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+USE_X_FORWARDED_HOST = True
 
 MIGASFREE_PUBLIC_DIR = '/var/lib/migasfree-backend/public'
 MIGASFREE_KEYS_DIR = '/var/lib/migasfree-backend/keys'
