@@ -62,19 +62,9 @@ Alternatively, you can manually set `ALLOWED_HOSTS`:
 export ALLOWED_HOSTS='migasfree.example.com,internal.migasfree.local'
 ```
 
-### 2. HTTPS & SSL
+### 2. HTTPS & Reverse Proxy
 
-In production, you should always run behind a reverse proxy (Nginx/Apache) that handles SSL termination.
-
-Ensure your proxy sets the following headers:
-
-- `X-Forwarded-Proto: https`
-
-And set `SECURE_PROXY_SSL_HEADER` in Django (already set in `production.py`):
-
-```python
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-```
+In production, you should always run behind a reverse proxy (Nginx/HAProxy/Apache) that handles SSL termination. Ensure your proxy sets the `X-Forwarded-Proto: https` header so Django can properly detect HTTPS connections (preconfigured via `SECURE_PROXY_SSL_HEADER` in `production.py`).
 
 #### 🔒 Strict SSL Verification for Remote Repositories
 
