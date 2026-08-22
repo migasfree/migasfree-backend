@@ -34,6 +34,7 @@ logger = logging.getLogger('migasfree')
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 class SafeCategoryViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.CategorySerializer
     @extend_schema(
         description='Returns software catalog categories (requires mTLS)',
         responses={
@@ -55,6 +56,7 @@ class SafeCategoryViewSet(SafeConnectionMixin, viewsets.ViewSet):
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 class SafeApplicationViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.ApplicationSerializer
     @extend_schema(
         description='Returns available applications for a given computer (requires mTLS)',
         responses={

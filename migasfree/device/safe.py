@@ -34,6 +34,7 @@ logger = logging.getLogger('migasfree')
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 class SafeDeviceViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.DeviceSerializer
     @extend_schema(
         description='Returns available physical devices for a given computer (requires mTLS)',
         responses={
@@ -63,6 +64,7 @@ class SafeDeviceViewSet(SafeConnectionMixin, viewsets.ViewSet):
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 class SafeLogicalViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.LogicalSerializer
     @extend_schema(
         description='Returns available logical devices for a given computer (requires mTLS)',
         responses={
@@ -185,6 +187,7 @@ class SafeLogicalViewSet(SafeConnectionMixin, viewsets.ViewSet):
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 class SafeCapabilityViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.CapabilitySerializer
     @extend_schema(
         description='Returns capabilities for a given capability ID (requires mTLS)',
         responses={

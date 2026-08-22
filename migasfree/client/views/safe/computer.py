@@ -61,6 +61,7 @@ logger = logging.getLogger('migasfree')
 @permission_classes((permissions.AllowAny,))
 @throttle_classes([UserRateThrottle])
 class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
+    serializer_class = serializers.ComputerCreateSerializer
     @extend_schema(
         description='Creates or updates a computer (requires JWT auth)',
         request={

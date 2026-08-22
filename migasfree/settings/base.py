@@ -168,6 +168,10 @@ SPECTACULAR_SETTINGS = {
     'REDOC_DIST': 'SIDECAR',
     'CONTACT': {'email': __contact__},
     'LICENSE': {'name': 'GPLv3'},
+    'ENUM_NAME_OVERRIDES': {
+        'ComputerStatusEnum': 'migasfree.client.models.computer.STATUS_CHOICES',
+        'BuildStatusEnum': 'migasfree.mgi.models.STATUS_CHOICES',
+    },
 }
 
 REST_AUTH = {

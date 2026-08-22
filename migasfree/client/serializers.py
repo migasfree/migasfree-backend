@@ -141,7 +141,7 @@ class ComputerDevicesSerializer(serializers.ModelSerializer):
 class FaultDefinitionForAttributesSerializer(serializers.ModelSerializer):
     language = serializers.SerializerMethodField()
 
-    def get_language(self, obj):
+    def get_language(self, obj) -> str:
         return obj.get_language_display()
 
     class Meta:

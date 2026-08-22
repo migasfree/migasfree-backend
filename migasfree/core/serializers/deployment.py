@@ -28,14 +28,9 @@ from ..models import Deployment, Domain, ExternalSource, InternalSource
 from ..pms import tasks
 from .package import PackageInfoSerializer, PackageSetInfoSerializer
 from .platform import ProjectInfoSerializer
+from .domain import DomainInfoSerializer
 from .property import AttributeInfoSerializer
 from .schedule import ScheduleInfoSerializer
-
-
-class DomainInfoSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Domain
-        fields = ('id', 'name')
 
 
 class DeploymentListSerializer(serializers.ModelSerializer):
@@ -44,7 +39,8 @@ class DeploymentListSerializer(serializers.ModelSerializer):
     schedule = ScheduleInfoSerializer(many=False, read_only=True)
     schedule_timeline = serializers.SerializerMethodField()
 
-    def get_schedule_timeline(self, obj):
+    @extend_schema_field(serializers.CharField())
+    def get_schedule_timeline(self, obj) -> str:
         return obj.schedule_timeline()
 
     class Meta:

@@ -21,6 +21,7 @@ from django.contrib import admin
 from django.urls import path, re_path, reverse_lazy
 from django.utils import translation
 from django.views.generic.base import RedirectView
+from drf_spectacular.utils import extend_schema
 from drf_spectacular.views import (
     SpectacularAPIView,
     # SpectacularRedocView,
@@ -49,6 +50,7 @@ from .hardware.routers import safe_router as hardware_safe_router
 from .stats.routers import router as stats_router
 
 
+@extend_schema(exclude=True)
 class EnglishSpectacularAPIView(SpectacularAPIView):
     def get(self, request, *args, **kwargs):
         with translation.override('en'):

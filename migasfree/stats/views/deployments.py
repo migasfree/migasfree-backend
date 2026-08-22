@@ -36,6 +36,7 @@ from ...utils import time_horizon
 @permission_classes((permissions.IsAuthenticated,))
 class DeploymentStatsViewSet(viewsets.ViewSet):
     serializer_class = None
+    queryset = Deployment.objects.none()
 
     def _get_deployment_set(self, pk, key_suffix):
         """Helper to get Redis set members for a deployment."""

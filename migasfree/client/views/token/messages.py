@@ -19,7 +19,7 @@ import csv
 from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django_redis import get_redis_connection
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
@@ -137,6 +137,11 @@ class MessageViewSet(viewsets.ViewSet):
             }
         )
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(name='id', type=int, location=OpenApiParameter.PATH, description='Computer ID')
+        ]
+    )
     def destroy(self, request, pk=None):
         remove_computer_messages(int(pk))
 

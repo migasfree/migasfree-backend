@@ -21,6 +21,7 @@ from .models import Build, Config, Flavour, Release
 
 
 class ConfigSerializer(serializers.ModelSerializer):
+    __str__ = serializers.CharField(read_only=True)
     dockerfile = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
@@ -42,6 +43,7 @@ class ConfigSerializer(serializers.ModelSerializer):
 
 
 class FlavourSerializer(serializers.ModelSerializer):
+    __str__ = serializers.CharField(read_only=True)
     tags = serializers.PrimaryKeyRelatedField(
         many=True, queryset=ServerAttribute.objects.filter(property_att__sort='server'), required=False
     )
@@ -74,6 +76,8 @@ class FlavourSerializer(serializers.ModelSerializer):
 
 
 class ReleaseSerializer(serializers.ModelSerializer):
+    __str__ = serializers.CharField(read_only=True)
+
     class Meta:
         model = Release
         fields = (
@@ -88,6 +92,8 @@ class ReleaseSerializer(serializers.ModelSerializer):
 
 
 class BuildSerializer(serializers.ModelSerializer):
+    __str__ = serializers.CharField(read_only=True)
+
     class Meta:
         model = Build
         fields = (
