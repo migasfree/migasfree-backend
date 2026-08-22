@@ -308,13 +308,16 @@ class Release(models.Model, MigasLink):
         return f'{self.config.project.name} {self.name}'
 
 
+BUILD_STATUS_CHOICES = [
+    ('queued', _('Queued')),
+    ('running', _('Running')),
+    ('completed', _('Completed')),
+    ('failed', _('Failed')),
+]
+
+
 class Build(models.Model, MigasLink):
-    STATUS_CHOICES = [
-        ('queued', _('Queued')),
-        ('running', _('Running')),
-        ('completed', _('Completed')),
-        ('failed', _('Failed')),
-    ]
+    STATUS_CHOICES = BUILD_STATUS_CHOICES
 
     release = models.ForeignKey(
         Release,

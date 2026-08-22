@@ -132,15 +132,18 @@ class ComputerManager(DomainComputerManager):
         return obj
 
 
+COMPUTER_STATUS_CHOICES = (
+    ('assigned', _('Assigned')),
+    ('reserved', _('Reserved')),
+    ('unknown', _('Unknown')),
+    ('in repair', _('In repair')),
+    ('available', _('Available')),
+    ('unsubscribed', _('Unsubscribed')),
+)
+
+
 class Computer(models.Model, MigasLink):
-    STATUS_CHOICES = (
-        ('assigned', _('Assigned')),
-        ('reserved', _('Reserved')),
-        ('unknown', _('Unknown')),
-        ('in repair', _('In repair')),
-        ('available', _('Available')),
-        ('unsubscribed', _('Unsubscribed')),
-    )
+    STATUS_CHOICES = COMPUTER_STATUS_CHOICES
 
     PRODUCTIVE_STATUS = ['assigned', 'reserved', 'unknown']
     UNPRODUCTIVE_STATUS = ['in repair', 'available']

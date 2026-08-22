@@ -169,8 +169,8 @@ SPECTACULAR_SETTINGS = {
     'CONTACT': {'email': __contact__},
     'LICENSE': {'name': 'GPLv3'},
     'ENUM_NAME_OVERRIDES': {
-        'ComputerStatusEnum': 'migasfree.client.models.computer.STATUS_CHOICES',
-        'BuildStatusEnum': 'migasfree.mgi.models.STATUS_CHOICES',
+        'ComputerStatusEnum': 'migasfree.client.models.computer.COMPUTER_STATUS_CHOICES',
+        'BuildStatusEnum': 'migasfree.mgi.models.BUILD_STATUS_CHOICES',
     },
 }
 
