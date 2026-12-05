@@ -58,6 +58,7 @@ class SafeEndOfTransmissionView(SafeConnectionMixin, views.APIView):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         remove_computer_messages(computer.id)
 
@@ -102,7 +103,7 @@ class SafeSynchronizationView(SafeConnectionMixin, views.APIView):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting synchronization...'))
 

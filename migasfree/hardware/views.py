@@ -167,6 +167,7 @@ class SafeHardwareViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         hw_data = claims.get('hardware')
         if isinstance(hw_data, list):

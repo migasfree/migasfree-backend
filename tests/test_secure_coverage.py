@@ -93,3 +93,78 @@ class SecureTestCase(TestCase):
         result = secure.unwrap(token, f'{recipient}.pri', f'{sender}.pub')
 
         self.assertEqual(result, gettext('Invalid Signature'))
+
+    def test_unwrap_rejects_mismatched_signed_payload(self):
+        """Ensure forged jwt['data'] paired with a valid JWS over different data is rejected."""
+        sender = 'sender-forged'
+        recipient = 'recipient-forged'
+        secure.generate_rsa_keys(sender)
+        secure.generate_rsa_keys(recipient)
+
+        valid_sign = secure.sign({'id': 1, 'safe': True}, f'{sender}.pri')
+        forged_claims = {
+            'data': {'id': 999, 'admin': True},
+            'sign': valid_sign,
+        }
+        forged_token = secure.encrypt(forged_claims, f'{recipient}.pub')
+
+        result = secure.unwrap(forged_token, f'{recipient}.pri', f'{sender}.pub')
+        self.assertEqual(result, gettext('Invalid Signature'))
+
+    def test_unwrap_handles_malformed_inputs(self):
+        """Ensure empty or structurally invalid decrypted payloads return Invalid Data instead of raising."""
+        sender = 'sender-malformed'
+        recipient = 'recipient-malformed'
+        secure.generate_rsa_keys(sender)
+        secure.generate_rsa_keys(recipient)
+
+        self.assertEqual(secure.unwrap('', f'{recipient}.pri', f'{sender}.pub'), gettext('Invalid Data'))
+        self.assertEqual(secure.unwrap(None, f'{recipient}.pri', f'{sender}.pub'), gettext('Invalid Data'))
+
+        missing_keys_token = secure.encrypt({'only_data': 1}, f'{recipient}.pub')
+        self.assertEqual(
+            secure.unwrap(missing_keys_token, f'{recipient}.pri', f'{sender}.pub'),
+            gettext('Invalid Data'),
+        )
+
+    def test_wrap_and_unwrap_non_dict_payload(self):
+        """Ensure list/string payloads signed via str(claims) still round-trip cleanly."""
+        sender = 'sender-list'
+        recipient = 'recipient-list'
+        secure.generate_rsa_keys(sender)
+        secure.generate_rsa_keys(recipient)
+
+        for payload in (['PR1-val1', 'PR2-val2'], 'EOT OK'):
+            token = secure.wrap(payload, f'{sender}.pri', f'{recipient}.pub')
+            self.assertEqual(secure.unwrap(token, f'{recipient}.pri', f'{sender}.pub'), payload)
+
+    def test_safe_connection_mixin_rejects_forged_claims_and_cross_project(self):
+        """Ensure SafeConnectionMixin.get_claims and verify_computer_identity fail closed."""
+        from types import SimpleNamespace
+
+        from django.core.exceptions import PermissionDenied
+
+        from migasfree.core.mixins import SafeConnectionMixin
+
+        secure.generate_rsa_keys('migasfree-server')
+        secure.generate_rsa_keys('proj-a')
+
+        mixin = SafeConnectionMixin()
+        mixin.decrypt_key = 'migasfree-server.pri'
+        mixin.verify_key = 'proj-a.pub'
+        mixin.project = SimpleNamespace(id=10, slug='proj-a', name='proj-a')
+
+        with self.assertRaises(PermissionDenied):
+            mixin.get_claims({'project': 'proj-a'})
+
+        forged_msg = secure.encrypt(
+            {'data': {'id': 2}, 'sign': secure.sign({'id': 1}, 'proj-a.pri')},
+            'migasfree-server.pub',
+        )
+        with self.assertRaises(PermissionDenied):
+            mixin.get_claims({'project': 'proj-a', 'msg': forged_msg})
+
+        req = SimpleNamespace(META={})
+        other_project_computer = SimpleNamespace(uuid='11111111-1111-1111-1111-111111111111', project_id=20)
+        with self.assertRaises(PermissionDenied):
+            mixin.verify_computer_identity(req, other_project_computer)

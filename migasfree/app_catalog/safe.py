@@ -75,6 +75,7 @@ class SafeApplicationViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(_('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, pk=claims.get('cid'))
+        self.verify_computer_identity(request, computer)
         category = claims.get('category', 0)
         level = claims.get('level', '')
         query = claims.get('q', '')

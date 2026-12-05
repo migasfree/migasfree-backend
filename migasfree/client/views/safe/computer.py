@@ -101,6 +101,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims['project'] = self.project.id
         claims['forwarded_ip_address'] = get_client_ip(request)
+        self.verify_mtls_identity(request, claims.get('uuid'))
 
         computer = get_computer(claims.get('uuid'), claims.get('name'))
         if computer:
@@ -192,6 +193,8 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         if not computer:
             return Response(self.create_response(gettext('Computer not found')), status=status.HTTP_404_NOT_FOUND)
 
+        self.verify_mtls_identity(request, computer.uuid)
+
         if computer.status == 'unsubscribed':
             models.Error.objects.create(
                 computer,
@@ -233,6 +236,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting properties...'))
 
@@ -290,7 +294,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting attributes...'))
 
@@ -374,6 +378,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting repositories...'))
 
@@ -432,6 +437,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting fault definitions...'))
 
@@ -494,7 +500,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting faults...'))
 
@@ -557,7 +563,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
         claims['computer'] = computer.id
         claims['project'] = self.project.id
 
@@ -612,6 +618,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting mandatory packages...'))
 
@@ -677,6 +684,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting assigned tags...'))
 
@@ -724,6 +732,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting available tags...'))
 
@@ -810,7 +819,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting CID attribute...'))
 
@@ -855,7 +864,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting assigned attributes...'))
 
@@ -928,7 +937,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting tags...'))
 
@@ -1047,6 +1056,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting label...'))
 
@@ -1102,6 +1112,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting info...'))
 
@@ -1159,6 +1170,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting hardware capture is required...'))
 
@@ -1224,7 +1236,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
-        self.verify_mtls_identity(request, computer.uuid)
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting software...'))
 
@@ -1348,6 +1360,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         logical_devices = [device.as_dict(computer.project) for device in computer.logical_devices()]
 
@@ -1418,6 +1431,7 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         """
         claims = self.get_claims(request.data)
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
+        self.verify_computer_identity(request, computer)
 
         add_computer_message(computer, gettext('Getting traits...'))
 

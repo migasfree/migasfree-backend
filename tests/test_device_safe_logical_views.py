@@ -123,3 +123,22 @@ class TestSafeLogicalViewSet(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.json()), 1)
         self.assertEqual(response.json()[0]['id'], logical2.id)
+
+    @unittest.mock.patch('migasfree.device.safe.SafeLogicalViewSet.get_claims')
+    def test_assign_rejects_mismatched_mtls_identity(self, mock_get_claims):
+        mock_get_claims.return_value = {
+            'cid': self.computer.pk,
+            'id': self.logical.pk,
+            'assigned': True,
+        }
+
+        url = reverse('safe-logical-assign')
+        response = self.client.post(
+            url,
+            {'msg': 'jwt'},
+            format='json',
+            HTTP_X_SSL_CLIENT_CN='/O=migasfree/OU=COMPUTERS/CN=00000000-0000-0000-0000-000000000000_999',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(self.logical.attributes.filter(id=self.attribute.id).exists())

@@ -52,6 +52,7 @@ class SafeDeviceViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(_('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, pk=claims.get('cid'))
+        self.verify_computer_identity(request, computer)
         query = claims.get('q', '')
 
         # Filter by computer project to mimic UserProfile scoping in safe mode
@@ -82,6 +83,7 @@ class SafeLogicalViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(_('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, pk=claims.get('cid'))
+        self.verify_computer_identity(request, computer)
         query = claims.get('q', '')
         device = claims.get('did', 0)
 
@@ -120,6 +122,7 @@ class SafeLogicalViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(_('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, pk=claims.get('cid'))
+        self.verify_computer_identity(request, computer)
         logical_id = claims.get('logical_id') or claims.get('id')
 
         if logical_id:
@@ -155,6 +158,7 @@ class SafeLogicalViewSet(SafeConnectionMixin, viewsets.ViewSet):
             return Response(self.create_response(_('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         computer = get_object_or_404(Computer, pk=claims.get('cid'))
+        self.verify_computer_identity(request, computer)
         logical_id = claims.get('id')
 
         if not logical_id:

@@ -21,6 +21,7 @@ import re
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from rest_framework.utils.encoders import JSONEncoder
 
@@ -87,6 +88,19 @@ class SafeConnectionMixin:
 
         logger.debug('mTLS identity verified: uuid=%s', cert_uuid)
 
+    def verify_computer_identity(self, request, computer, check_project=True):
+        """
+        Verify mTLS certificate identity and ensure computer belongs to the authenticated project.
+        """
+        self.verify_mtls_identity(request, computer.uuid)
+        if check_project and self.project and computer.project_id != self.project.id:
+            logger.warning(
+                'Computer project mismatch: computer_project=%s, request_project=%s',
+                computer.project_id,
+                self.project.id,
+            )
+            raise PermissionDenied(_('Unexpected Computer Project'))
+
     def get_claims(self, data):
         """
         Decrypt and verify data
@@ -95,12 +109,21 @@ class SafeConnectionMixin:
             'project': project_name
         }
         """
+        if not isinstance(data, dict):
+            raise PermissionDenied(_('Invalid Data'))
+
         msg = data.get('msg')
+        if not msg:
+            raise PermissionDenied(_('Invalid Data'))
+
         if not self.verify_key:
             self.project = get_object_or_404(Project, name=data.get('project'))
             self.verify_key = f'{self.project.slug}.pub'
 
         claims = secure.unwrap(msg, decrypt_key=self.decrypt_key, verify_key=self.verify_key)
+        if claims in (gettext('Invalid Data'), gettext('Invalid Signature')) or not isinstance(claims, dict):
+            raise PermissionDenied(claims if isinstance(claims, str) else _('Invalid Data'))
+
         logger.debug('get_claims: %s', claims)
 
         return claims
