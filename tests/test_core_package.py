@@ -1,6 +1,10 @@
-import pytest
+from unittest.mock import patch
 
-from migasfree.core.models import Package, Platform, Project, Store, UserProfile
+import pytest
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from migasfree.core.models import Package, PackageSet, Platform, Project, Store, UserProfile
 
 
 @pytest.mark.django_db
@@ -77,3 +81,25 @@ def test_normalized_name_no_match():
     package = Package()
     result = package.normalized_name('no-match')
     assert result == ('no-match', '', '')
+
+
+@pytest.mark.django_db
+def test_safe_packages_create_repository_supports_packageset_and_trailing_slash():
+    platform = Platform.objects.create(name='Linux')
+    project = Project.objects.create(name='ProjectSetRepo', platform=platform, pms='apt', architecture='amd64')
+    store = Store.objects.create(name='org', project=project)
+    pkg_set = PackageSet.objects.create(name='my-bundle', project=project, store=store)
+
+    client = APIClient()
+    with (
+        patch(
+            'migasfree.core.views.safe.SafePackageViewSet.get_claims',
+            return_value={'project': project.name, 'packageset': '/tmp/my-bundle/'},
+        ),
+        patch('migasfree.core.views.safe.SafePackageViewSet.create_response', side_effect=lambda msg: {'msg': msg}),
+        patch('migasfree.core.views.safe.check_packageset_repository_metadata') as mock_pset_repos,
+    ):
+        response = client.post('/api/v1/safe/packages/repos/', {'msg': 'jwt'}, format='json')
+
+    assert response.status_code == status.HTTP_200_OK
+    mock_pset_repos.assert_called_once_with(pkg_set.id)

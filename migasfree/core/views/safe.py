@@ -47,6 +47,13 @@ def check_repository_metadata(package_id):
         )
 
 
+def check_packageset_repository_metadata(packageset_id):
+    for deploy in Deployment.objects.filter(available_package_sets__id=packageset_id):
+        tasks.create_repository_metadata.apply_async(
+            queue=f'pms-{deploy.pms().name}', kwargs={'payload': deploy.get_repository_metadata_payload()}
+        )
+
+
 @extend_schema(tags=['safe'])
 @permission_classes((permissions.AllowAny,))
 @throttle_classes([UserRateThrottle])
@@ -105,6 +112,8 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         store, _ = Store.objects.get_or_create(name=claims.get('store'), project=project)
 
         _file = request.FILES.get('file')
+        if not _file:
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         Package.handle_uploaded_file(_file, Package.path(project.slug, store.slug, _file.name))
 
@@ -165,11 +174,15 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
 
         claims = self.get_claims(request.data)
         project = get_object_or_404(Project, name=claims.get('project'))
-        packageset = os.path.basename(claims.get('packageset'))
+        packageset = os.path.basename(os.path.normpath(str(claims.get('packageset') or '')).strip())
+        if not packageset or packageset in ('.', '..'):
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         store, _ = Store.objects.get_or_create(name=claims.get('store'), project=project)
 
         _file = request.FILES.get('file')
+        if not _file:
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         package_set = PackageSet.objects.filter(name=packageset, project=project).first()
         if package_set:
@@ -184,7 +197,7 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         target = Package.path(project.slug, store.slug, _file.name)
         Package.handle_uploaded_file(_file, target)
 
-        package = Package.objects.filter(fullname=_file, project=project).first()
+        package = Package.objects.filter(fullname=_file.name, project=project).first()
         name, version, architecture = self.get_package_data(_file, project)
         if package:
             package.update_store(store)
@@ -203,11 +216,14 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
                 file_=_file,
             )
 
-        # if exists path move it
+        # if exists path move it within store root
         if claims.get('path'):
-            dst = os.path.join(Store.path(project.slug, store.slug), claims.get('path'), _file.name)
+            store_root = os.path.abspath(Store.path(project.slug, store.slug))
+            dst = os.path.abspath(os.path.join(store_root, str(claims.get('path')), _file.name))
+            if os.path.commonpath([store_root, dst]) != store_root:
+                return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
             with contextlib.suppress(OSError):
-                os.makedirs(os.path.dirname(dst))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
             os.rename(target, dst)
 
         package_set.packages.add(package.id)
@@ -245,9 +261,18 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         if not claims or 'project' not in claims or 'packageset' not in claims:
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
-        project = get_object_or_404(Project, name=claims.get('project'))
-        package = get_object_or_404(Package, fullname=os.path.basename(claims.get('packageset')), project=project)
+        target_name = os.path.basename(os.path.normpath(str(claims.get('packageset') or '')).strip())
+        if not target_name or target_name in ('.', '..'):
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
+        project = get_object_or_404(Project, name=claims.get('project'))
+
+        package_set = PackageSet.objects.filter(name=target_name, project=project).first()
+        if package_set:
+            check_packageset_repository_metadata(package_set.id)
+            return Response(self.create_response(gettext('Data received')), status=status.HTTP_200_OK)
+
+        package = get_object_or_404(Package, fullname=target_name, project=project)
         check_repository_metadata(package.id)
 
         return Response(self.create_response(gettext('Data received')), status=status.HTTP_200_OK)
