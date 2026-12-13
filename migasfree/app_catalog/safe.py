@@ -101,5 +101,5 @@ class SafeApplicationViewSet(SafeConnectionMixin, viewsets.ViewSet):
         if query:
             results = results.filter(Q(name__icontains=query) | Q(description__icontains=query))
 
-        serializer = serializers.ApplicationSerializer(results, many=True)
+        serializer = serializers.ApplicationSerializer(results, many=True, context={'request': request})
         return Response(self.create_response(serializer.data), status=status.HTTP_200_OK)

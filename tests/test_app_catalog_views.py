@@ -1,5 +1,7 @@
+import unittest
 import uuid
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -167,3 +169,56 @@ class TestApplicationIcon(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(Application.objects.get(name='ICO App').icon.name.endswith('.ico'))
+
+
+class TestSafeApplicationViewSet(APITestCase):
+    def setUp(self):
+        platform = Platform.objects.create(name='Linux')
+        self.project = Project.objects.create(name='Vitalinux', pms='apt', architecture='amd64', platform=platform)
+
+        property_att = Property.objects.create(name='some_property', prefix='SOM')
+        att = Attribute.objects.create(property_att=property_att, value='one')
+
+        self.computer = Computer.objects.create(
+            name='PCXXXXX',
+            project=self.project,
+            uuid=str(uuid.uuid4()),
+        )
+        self.computer.sync_attributes.set([att.id])
+
+        self.category = Category.objects.create(name='cat1')
+
+        png_content = (
+            b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01'
+            b'\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89'
+            b'\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01'
+            b'\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82'
+        )
+        icon_file = SimpleUploadedFile('icon.png', png_content, content_type='image/png')
+        self.application = Application.objects.create(
+            name='App With Icon',
+            description='Description',
+            category=self.category,
+            icon=icon_file,
+        )
+        self.application.available_for_attributes.set([att.id])
+        PackagesByProject.objects.create(application=self.application, project=self.project, packages_to_install='pkg1')
+
+    def tearDown(self):
+        self.application.delete()
+
+    @unittest.mock.patch('migasfree.app_catalog.safe.SafeApplicationViewSet.verify_computer_identity')
+    @unittest.mock.patch('migasfree.app_catalog.safe.SafeApplicationViewSet.get_claims')
+    @unittest.mock.patch('migasfree.app_catalog.safe.SafeApplicationViewSet.create_response')
+    def test_available_returns_absolute_icon_url(self, mock_create_response, mock_get_claims, mock_verify_identity):
+        mock_get_claims.return_value = {'cid': self.computer.pk}
+        mock_create_response.side_effect = lambda x: x
+
+        url = reverse('safe-application-available')
+        response = self.client.post(url, {'msg': 'jwt'}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()
+        self.assertEqual(len(data), 1)
+        self.assertTrue(data[0]['icon'].startswith('http://testserver/'))
+        self.assertIn('catalog_icons/app_', data[0]['icon'])
