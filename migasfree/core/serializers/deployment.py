@@ -24,11 +24,11 @@ from rest_framework import serializers
 
 from ...client.models import Computer
 from ...utils import cmp, to_list
-from ..models import Deployment, Domain, ExternalSource, InternalSource
+from ..models import Deployment, ExternalSource, InternalSource
 from ..pms import tasks
+from .domain import DomainInfoSerializer
 from .package import PackageInfoSerializer, PackageSetInfoSerializer
 from .platform import ProjectInfoSerializer
-from .domain import DomainInfoSerializer
 from .property import AttributeInfoSerializer
 from .schedule import ScheduleInfoSerializer
 
