@@ -70,12 +70,12 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
                 core_package.version, core_package.architecture, core_package.fullname
             FROM core_package
                 LEFT JOIN client_packagehistory ON core_package.id=client_packagehistory.package_id
-            WHERE client_packagehistory.computer_id={computer_id}
-                AND core_package.project_id={project_id}
+            WHERE client_packagehistory.computer_id=%s
+                AND core_package.project_id=%s
         ) AS P ON tmp.name=P.name AND tmp.version=P.version AND tmp.architecture=P.architecture
         WHERE tmp.name IS NULL;
         """
-        cursor.execute(sql, params)
+        cursor.execute(sql, [*params, computer_id, project_id])
         to_remove = [x[0] for x in cursor.fetchall()]
 
         if to_remove:
@@ -97,12 +97,12 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
             SELECT core_package.name, core_package.version,
                 core_package.architecture, core_package.fullname
             FROM core_package
-                WHERE core_package.project_id={project_id}
+                WHERE core_package.project_id=%s
         ) AS P ON tmp.name=P.name AND tmp.version=P.version
             AND tmp.architecture=P.architecture AND tmp.fullname=P.fullname
         WHERE P.name IS NULL;
         """
-        cursor.execute(sql, params)
+        cursor.execute(sql, [*params, project_id])
         to_add = [
             (
                 x[0],  # name
@@ -137,13 +137,13 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
             LEFT JOIN (
                 SELECT package_id, computer_id
                 FROM client_packagehistory
-                WHERE computer_id={computer_id} AND uninstall_date IS NULL
+                WHERE computer_id=%s AND uninstall_date IS NULL
             ) AS C ON core_package.id=C.package_id
-            WHERE core_package.project_id={project_id} AND C.computer_id IS NULL
+            WHERE core_package.project_id=%s AND C.computer_id IS NULL
         ) AS P ON tmp.name=P.name AND tmp.version=P.version AND tmp.architecture=P.architecture
         WHERE tmp.name IS NOT NULL;
         """
-        cursor.execute(sql, params)
+        cursor.execute(sql, [*params, computer_id, project_id])
         to_m2m_history = [(computer_id, x[0], str(now)) for x in cursor.fetchall()]
 
         if to_m2m_history:

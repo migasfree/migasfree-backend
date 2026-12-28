@@ -28,7 +28,7 @@ from django.db import connection
 from django.db.models import OuterRef, Subquery
 
 from ..client.models import Notification
-from ..utils import get_setting, normalize_line_breaks
+from ..utils import get_setting, is_safe_url, normalize_line_breaks
 from .decorators import unique_task
 from .models import Deployment, ScheduleDelay
 
@@ -92,10 +92,15 @@ def remove_orphan_files_from_external_deployments():
                 file_path = os.path.join(root, _file)
                 relative_path = file_path.split(f'{deploy.slug}/', 1)[1]
                 url = urljoin(f'{deploy.base_url}/', relative_path)
+                if not is_safe_url(url):
+                    logger.warning('Skipping unsafe URL: %s', url)
+                    continue
 
                 try:
                     with urllib.request.urlopen(
-                        urllib.request.Request(url, method='HEAD'), context=ssl.create_default_context()
+                        urllib.request.Request(url, method='HEAD'),
+                        context=ssl.create_default_context(),
+                        timeout=30,
                     ) as response:
                         headers = response.getheaders()
 
@@ -129,7 +134,7 @@ def remove_orphan_files_from_external_deployments():
                 except ConnectionResetError as e:
                     logger.error('Connection reset accessing %s: %s', url, e)
                 except urllib.error.URLError as e:
-                    if requests.codes.not_found in str(e.reason):
+                    if str(requests.codes.not_found) in str(e.reason):
                         logger.warning('File %s not found at server. Removed.', file_path)
                         os.remove(file_path)
                     else:

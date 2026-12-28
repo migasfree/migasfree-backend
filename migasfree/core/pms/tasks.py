@@ -103,13 +103,27 @@ def create_repository_metadata(self, payload):
 
     ret, output, error = pms.create_repository(path=tmp_path, arch=project['architecture'])
 
-    # Move from TMP to REPOSITORY
-    shutil.rmtree(repository_path, ignore_errors=True)
-    shutil.copytree(tmp_path, repository_path, symlinks=True)
+    # Atomically swap TMP into REPOSITORY
+    os.makedirs(os.path.dirname(repository_path), exist_ok=True)
+    backup_path = f'{repository_path}.old'
+    staging_path = f'{repository_path}.new'
+    shutil.rmtree(backup_path, ignore_errors=True)
+    shutil.rmtree(staging_path, ignore_errors=True)
+    shutil.copytree(tmp_path, staging_path, symlinks=True)
+    if os.path.exists(repository_path):
+        os.replace(repository_path, backup_path)
+    try:
+        os.replace(staging_path, repository_path)
+    except Exception:
+        if os.path.exists(backup_path) and not os.path.exists(repository_path):
+            os.replace(backup_path, repository_path)
+        shutil.rmtree(staging_path, ignore_errors=True)
+        raise
+    shutil.rmtree(backup_path, ignore_errors=True)
     shutil.rmtree(tmp_path)
 
     # REMOVE INFO IN REDIS
-    con.hdel(f'migasfree:repos:{deployment_id}', '*')
+    con.delete(f'migasfree:repos:{deployment_id}')
     con.srem('migasfree:watch:repos', deployment_id)
     con.close()
 
