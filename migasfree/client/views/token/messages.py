@@ -26,6 +26,7 @@ from rest_framework.response import Response
 from rest_framework.utils.urls import remove_query_param, replace_query_param
 
 from ....core.permissions import IsSuperUser
+from ....core.views.token.base import _sanitize_csv_cell
 from ....paginations import DefaultPagination
 from ....utils import decode_dict
 from ...messages import remove_computer_messages
@@ -174,16 +175,16 @@ class MessageViewSet(viewsets.ViewSet):
         for item in self.get_queryset():
             writer.writerow(
                 {
-                    'created_at': item['created_at'],
-                    'computer__id': item['computer']['id'],
-                    'computer____str__': item['computer']['__str__'],
-                    'computer__status': item['computer']['status'],
-                    'computer__summary': item['computer']['summary'],
-                    'project__id': item['project']['id'],
-                    'project__name': item['project']['name'],
-                    'user__id': item['user']['id'],
-                    'user__name': item['user']['name'],
-                    'message': item['message'],
+                    'created_at': _sanitize_csv_cell(item['created_at']),
+                    'computer__id': _sanitize_csv_cell(item['computer']['id']),
+                    'computer____str__': _sanitize_csv_cell(item['computer']['__str__']),
+                    'computer__status': _sanitize_csv_cell(item['computer']['status']),
+                    'computer__summary': _sanitize_csv_cell(item['computer']['summary']),
+                    'project__id': _sanitize_csv_cell(item['project']['id']),
+                    'project__name': _sanitize_csv_cell(item['project']['name']),
+                    'user__id': _sanitize_csv_cell(item['user']['id']),
+                    'user__name': _sanitize_csv_cell(item['user']['name']),
+                    'message': _sanitize_csv_cell(item['message']),
                 }
             )
 

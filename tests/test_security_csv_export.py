@@ -1,5 +1,6 @@
 import csv
 import io
+from unittest.mock import patch
 
 from django.db import models
 from django.urls import NoReverseMatch, reverse
@@ -89,3 +90,22 @@ class TestCsvExportWithoutImportExport(APITestCase):
             reverse('markdownx_markdownify')
         resp = self.client.get('/markdownx/markdownify/')
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_messages_export_sanitizes_csv_formulas(self):
+        fake_items = [
+            {
+                'created_at': '2026-12-28 10:00:00',
+                'computer': {'id': 1, '__str__': 'pc-1', 'status': 'intended', 'summary': '=1+1'},
+                'project': {'id': 1, 'name': '+proj'},
+                'user': {'id': 1, 'name': '@user'},
+                'message': '-alert',
+            }
+        ]
+        with patch('migasfree.client.views.token.messages.MessageViewSet.get_queryset', return_value=fake_items):
+            resp = self.client.get('/api/v1/token/messages/export/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        rows = self._parse_csv(resp)
+        self.assertEqual(rows[1][4], "'=1+1")
+        self.assertEqual(rows[1][6], "'+proj")
+        self.assertEqual(rows[1][8], "'@user")
+        self.assertEqual(rows[1][9], "'-alert")
