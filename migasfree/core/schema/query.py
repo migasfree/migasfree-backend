@@ -26,6 +26,7 @@ from migasfree.schema_auth import get_authorized_user
 class PlatformType(DjangoObjectType):
     class Meta:
         model = Platform
+        fields = '__all__'
 
 
 class Query:

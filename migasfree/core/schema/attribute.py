@@ -22,8 +22,10 @@ from migasfree.core.models import Attribute, Property
 class PropertyType(DjangoObjectType):
     class Meta:
         model = Property
+        fields = '__all__'
 
 
 class AttributeType(DjangoObjectType):
     class Meta:
         model = Attribute
+        fields = '__all__'

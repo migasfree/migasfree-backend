@@ -22,3 +22,4 @@ from migasfree.client.models import Error
 class ErrorType(DjangoObjectType):
     class Meta:
         model = Error
+        fields = '__all__'
