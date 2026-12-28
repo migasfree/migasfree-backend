@@ -58,7 +58,7 @@ class MimetypeValidator:
                     if mime not in self.mimetypes:
                         raise ValidationError(_('%s is not an acceptable file type') % item)
         except AttributeError as exc:
-            raise ValidationError(_('This value could not be validated for file type') % item) from exc
+            raise ValidationError(_('This value could not be validated for file type')) from exc
 
 
 def validate_package_name(name, file_list):

@@ -381,6 +381,8 @@ class Deployment(models.Model, MigasLink):
         if self.schedule:
             now = timezone.localtime(timezone.now()).date()
             for delay in self.schedule.delays.all():
+                if not delay.duration or delay.duration <= 0:
+                    continue
                 delay_attributes = list(delay.attributes.values_list('id', flat=True))
                 # Monotonic optimization: find max duration k such that time_horizon(start+delay+k) <= now
                 max_k = -1

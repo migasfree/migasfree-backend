@@ -111,7 +111,7 @@ class SafeConnectionMixin:
             logger.warning('Invalid X-SSL-Client-CN format: %s (%s)', client_dn, e)
             raise PermissionDenied(_('Invalid mTLS certificate CN format')) from e
 
-        if cert_uuid.upper() != computer_uuid.upper():
+        if not computer_uuid or cert_uuid.upper() != computer_uuid.upper():
             logger.warning('mTLS certificate UUID mismatch: cert_uuid=%s, computer_uuid=%s', cert_uuid, computer_uuid)
             raise PermissionDenied(_('mTLS certificate does not match the requesting computer'))
 

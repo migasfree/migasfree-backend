@@ -247,11 +247,12 @@ class DeploymentWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
+        project = data.get('project') or (self.instance.project if self.instance else None)
         for item in data.get('available_packages', []):
-            if item.project.id != data['project'].id:
+            if project and item.project.id != project.id:
                 raise serializers.ValidationError(
                     _('Package %(pkg)s must belong to the project %(project)s')
-                    % {'pkg': item, 'project': data['project']}
+                    % {'pkg': item, 'project': project}
                 )
 
         self._validate_active_computers(data.get('included_attributes', []))

@@ -138,7 +138,7 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         Package.handle_uploaded_file(_file, target, allowed_base=Store.path(project.slug, store.slug))
 
         if claims.get('is_package'):
-            package = Package.objects.filter(fullname=_file.name, project=project).first()
+            package = Package.objects.filter(fullname=safe_name, project=project).first()
             try:
                 name, version, architecture = self.get_package_data(_file, project)
             except (TimeoutError, CeleryTimeoutError):
@@ -154,7 +154,7 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
                 check_repository_metadata(package.id)
             else:
                 Package.objects.create(
-                    fullname=_file.name,
+                    fullname=safe_name,
                     name=name,
                     version=version,
                     architecture=architecture,

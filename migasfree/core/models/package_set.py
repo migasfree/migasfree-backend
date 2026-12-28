@@ -94,7 +94,7 @@ class PackageSet(models.Model, MigasLink):
             if previous_store:
                 shutil.move(
                     self.path(self.project.slug, previous_store, self.name),
-                    self.path(self.project.slug, self.store, self.name),
+                    self.path(self.project.slug, self.store.slug, self.name),
                 )
 
     def clean(self):

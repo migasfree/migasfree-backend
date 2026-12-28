@@ -113,7 +113,7 @@ def unwrap(filename, key):
 
     if not is_safe_filename(filename):
         logger.warning('Invalid filename: %s', filename)
-        return False
+        return errmfs.error(errmfs.GENERIC)
 
     with open(filename, 'rb') as fp:
         content = fp.read()
