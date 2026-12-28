@@ -377,6 +377,11 @@ print(SENTINEL)
         self.assertIn('os.fstat(_fd)', prod_src)
         self.assertIn('stat.S_IWGRP | stat.S_IWOTH', prod_src)
         self.assertIn('_uid in (0, os.geteuid())', prod_src)
+        self.assertIn('SESSION_COOKIE_SECURE = True', prod_src)
+        self.assertIn('CSRF_COOKIE_SECURE = True', prod_src)
+        self.assertIn('CSRF_COOKIE_HTTPONLY = True', prod_src)
+        self.assertIn("os.environ.get('SECURE_HSTS_SECONDS', '0')", prod_src)
+        self.assertNotIn("'PASSWORD': 'migasfree_backend'", prod_src)
 
 
 class TestMgiAndPlatformManagerHardening(APITestCase):

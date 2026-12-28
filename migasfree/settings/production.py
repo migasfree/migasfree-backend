@@ -91,6 +91,10 @@ ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost').split(',')
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+CSRF_COOKIE_HTTPONLY = True
+SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '0'))
 
 MIGASFREE_PUBLIC_DIR = '/var/lib/migasfree-backend/public'
 MIGASFREE_KEYS_DIR = '/var/lib/migasfree-backend/keys'
@@ -103,11 +107,11 @@ SECRET_KEY = secret_key(MIGASFREE_KEYS_DIR)
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql_psycopg2',
-        'NAME': 'migasfree_backend',
-        'USER': 'migasfree_backend',
-        'PASSWORD': 'migasfree_backend',
-        'HOST': '',
-        'PORT': '',
+        'NAME': os.environ.get('POSTGRES_DB', 'migasfree_backend'),
+        'USER': os.environ.get('POSTGRES_USER', 'migasfree_backend'),
+        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+        'HOST': os.environ.get('POSTGRES_HOST', ''),
+        'PORT': os.environ.get('POSTGRES_PORT', ''),
     }
 }
 
