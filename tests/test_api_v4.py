@@ -1,4 +1,5 @@
 import json
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -7,9 +8,20 @@ from django.test import TestCase, override_settings
 
 from migasfree.api_v4 import errmfs
 from migasfree.api_v4.api import get_computer, register_computer, upload_computer_info
+from migasfree.api_v4.api.packages import get_package_data, upload_server_set
 from migasfree.api_v4.views.client_api import api_v4
 from migasfree.client.models import Computer
-from migasfree.core.models import Attribute, BasicProperty, Domain, Platform, Project, Property, UserProfile
+from migasfree.core.models import (
+    Attribute,
+    BasicProperty,
+    Domain,
+    PackageSet,
+    Platform,
+    Project,
+    Property,
+    UserProfile,
+)
+from migasfree.core.views.safe import PMS_TASK_TIMEOUT_SECONDS
 from migasfree.utils import uuid_change_format
 
 
@@ -324,3 +336,65 @@ class TestComputerAPI(TestCase):
             )
         self.assertEqual(resp_scope['register_computer.return']['errmfs']['code'], errmfs.USER_DOES_NOT_HAVE_PERMISSION)
         self.assertEqual(dom.included_attributes.count(), 0)
+
+    def test_get_package_data_uses_timeout_and_suppresses_missing_tempfile(self):
+        uploaded = SimpleUploadedFile('no-standard-name.bin', b'fake-pkg')
+        async_result = MagicMock()
+        async_result.get.return_value = {'name': 'pkg', 'version': '1.0', 'architecture': 'amd64'}
+
+        with (
+            patch('migasfree.api_v4.api.packages.Package.normalized_name', return_value=(None, None, None)),
+            patch('migasfree.api_v4.api.packages.save_tempfile', return_value='/tmp/missing-v4-pkg'),
+            patch('migasfree.api_v4.api.packages.package_metadata.apply_async', return_value=async_result),
+            patch('migasfree.api_v4.api.packages.os.remove', side_effect=FileNotFoundError),
+        ):
+            name, version, arch = get_package_data(uploaded, self.computer1.project)
+
+        async_result.get.assert_called_once_with(timeout=PMS_TASK_TIMEOUT_SECONDS)
+        self.assertEqual((name, version, arch), ('pkg', '1.0', 'amd64'))
+
+    def test_upload_server_set_rejects_traversal_packageset(self):
+        req = HttpRequest()
+        req.FILES['package'] = SimpleUploadedFile('pkg_1.0_amd64.deb', b'fake-deb')
+        resp = upload_server_set(
+            req,
+            self.computer1.name,
+            self.computer1.uuid,
+            self.computer1,
+            {'project': self.computer1.project.name, 'store': 'third', 'packageset': '../escape'},
+        )
+        self.assertEqual(resp['upload_server_set.return']['errmfs']['code'], errmfs.GENERIC)
+        self.assertFalse(PackageSet.objects.filter(name='../escape').exists())
+
+    def test_client_api_unwrap_uses_project_slug(self):
+        mixed_project = Project.objects.create(
+            name='Ubuntu-24.04',
+            pms='apt',
+            architecture='amd64',
+            platform=self.computer1.project.platform,
+        )
+        comp = Computer.objects.create(
+            name='pc-slug',
+            uuid='22222222-2222-2222-2222-222222222222',
+            project=mixed_project,
+            ip_address='127.0.0.1',
+            forwarded_ip_address='127.0.0.1',
+        )
+        msg_name = f'{comp.name}.{comp.uuid}.upload_computer_info'
+        req = HttpRequest()
+        req.method = 'POST'
+        req.META['REMOTE_ADDR'] = '127.0.0.1'
+        req.FILES['message'] = SimpleUploadedFile(msg_name, b'payload')
+
+        with (
+            patch('migasfree.api_v4.views.client_api.SafeConnectionMixin.verify_mtls_identity'),
+            patch(
+                'migasfree.api_v4.views.client_api.unwrap',
+                return_value={'errmfs': {'code': errmfs.INVALID_SIGNATURE, 'info': 'bad'}},
+            ) as mock_unwrap,
+            patch('migasfree.api_v4.views.client_api.wrap_command_result', return_value=b'ok'),
+        ):
+            api_v4(req)
+
+        self.assertEqual(mock_unwrap.call_args.args[1], mixed_project.slug)
+        self.assertNotEqual(mixed_project.slug, mixed_project.name)

@@ -170,7 +170,7 @@ def api_v4(request):
                     return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
 
                 save_request_file(msg, filename)
-                data = unwrap(filename, computer.project.name)
+                data = unwrap(filename, computer.project.slug)
                 if 'errmfs' in data:
                     ret = return_message(command, data)
 

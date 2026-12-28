@@ -26,6 +26,7 @@ from ...core.models import Package, PackageSet, Project, Store
 from ...core.pms import get_available_mimetypes
 from ...core.pms.tasks import package_metadata
 from ...core.validators import MimetypeValidator
+from ...core.views.safe import PMS_TASK_TIMEOUT_SECONDS
 from ...utils import safe_join, sanitize_filename, save_tempfile
 from .. import errmfs
 from .helpers import return_message
@@ -58,15 +59,16 @@ def get_package_data(uploaded_file, project):
     try:
         response = package_metadata.apply_async(
             kwargs={'pms_name': project.pms, 'package': package_path}, queue=f'pms-{project.pms}'
-        ).get()
+        ).get(timeout=PMS_TASK_TIMEOUT_SECONDS)
 
-        if response.get('name'):
+        if response and response.get('name'):
             name = response['name']
             version = response['version']
             architecture = response['architecture']
             logger.debug('Extracted package metadata: %s %s %s', name, version, architecture)
     finally:
-        os.remove(package_path)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(package_path)
 
     return name, version, architecture
 
@@ -159,10 +161,34 @@ def upload_server_set(request, name, uuid, computer, data):
         logger.error('Project not found: %s', project_name)
         return return_message(cmd, errmfs.error(errmfs.PROJECT_NOT_FOUND))
 
+    try:
+        safe_name = sanitize_filename(uploaded_file.name)
+        package_set_name = sanitize_filename(data['packageset'])
+    except (KeyError, ValueError):
+        logger.warning(
+            'Invalid package upload metadata: name=%s, packageset=%s',
+            uploaded_file.name,
+            data.get('packageset', ''),
+        )
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
+    try:
+        MimetypeValidator(get_available_mimetypes())(uploaded_file)
+    except ValidationError as exc:
+        logger.warning('Invalid package MIME type: %s (%s)', uploaded_file.name, exc)
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     store, _ = Store.objects.get_or_create(name=data['store'], project=project)
 
+    try:
+        target = Package.path(project.slug, store.slug, safe_name)
+        subpath = data.get('path', '')
+        dst = safe_join(Store.path(project.slug, store.slug), subpath, safe_name) if subpath else None
+    except ValueError:
+        logger.warning('Invalid package upload path: name=%s, path=%s', uploaded_file.name, data.get('path', ''))
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     # Get or create package set
-    package_set_name = data['packageset']
     package_set = PackageSet.objects.filter(name=package_set_name, project=project).first()
 
     if package_set:
@@ -174,21 +200,6 @@ def upload_server_set(request, name, uuid, computer, data):
             store=store,
         )
         logger.info('Created package set: %s', package_set_name)
-
-    try:
-        safe_name = sanitize_filename(uploaded_file.name)
-        target = Package.path(project.slug, store.slug, safe_name)
-        subpath = data.get('path', '')
-        dst = safe_join(Store.path(project.slug, store.slug), subpath, safe_name) if subpath else None
-    except ValueError:
-        logger.warning('Invalid package upload path: name=%s, path=%s', uploaded_file.name, data.get('path', ''))
-        return return_message(cmd, errmfs.error(errmfs.GENERIC))
-
-    try:
-        MimetypeValidator(get_available_mimetypes())(uploaded_file)
-    except ValidationError as exc:
-        logger.warning('Invalid package MIME type: %s (%s)', uploaded_file.name, exc)
-        return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
     # Get or create package
     package, created = _get_or_create_package(uploaded_file, project, store)
