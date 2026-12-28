@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from migasfree.core.models import Deployment
+from migasfree.core.pms.apk import Apk
 from migasfree.core.pms.apt import Apt
 from migasfree.core.pms.pacman import Pacman
 from migasfree.core.pms.wpt import Wpt
@@ -125,3 +126,39 @@ class TestWptHardening:
             deploy = _make_deploy(**{field: value})
             with pytest.raises(ValueError, match='control character'):
                 wpt.source_template(deploy)
+
+
+class TestApkHardening:
+    def test_create_repository_rejects_invalid_architecture(self, tmp_path):
+        apk = Apk()
+        repo_dir = tmp_path / 'dists' / 'my-repo'
+        with pytest.raises(ValueError, match='Invalid architecture'):
+            apk.create_repository(str(repo_dir), '../../etc')
+
+        with pytest.raises(ValueError, match='Invalid architecture'):
+            apk.create_repository(str(repo_dir), 'x86_64\nevil')
+        assert not (repo_dir / apk.components / 'x86_64').exists()
+
+    def test_create_repository_uses_option_terminator(self, tmp_path):
+        apk = Apk()
+        repo_dir = tmp_path / 'dists' / 'my-repo'
+        comp_dir = repo_dir / apk.components
+        comp_dir.mkdir(parents=True, exist_ok=True)
+        (comp_dir / '-evil-1.0.apk').write_bytes(b'x')
+        with patch('migasfree.core.pms.apk.execute', return_value=(0, '', '')) as mock_exec:
+            ret, _, _ = apk.create_repository(str(repo_dir), 'x86_64')
+        assert ret == 0
+        cmd = mock_exec.call_args.args[0]
+        assert '--' in cmd
+        assert cmd.index('--') < cmd.index('dists/my-repo/PKGS/-evil-1.0.apk')
+
+    def test_source_template_rejects_control_chars(self):
+        apk = Apk()
+        for field, value in (
+            ('project_slug', 'proj\ninjected'),
+            ('slug', 'dep\rinjected'),
+            ('components', 'main\x00evil'),
+        ):
+            deploy = _make_deploy(**{field: value})
+            with pytest.raises(ValueError, match='control character'):
+                apk.source_template(deploy)

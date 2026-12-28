@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+import glob
 import os
 
 from ...utils import execute, get_setting
@@ -54,21 +55,24 @@ class Apk(Pms):
             string path, string arch
         )
         """
-        import glob
-
         repo_name = os.path.basename(path)
         cwd = os.path.abspath(os.path.join(path, '..', '..'))
+        arch_names = arch.split()
 
-        for arch_name in arch.split():
+        for arch_name in arch_names:
+            if arch_name not in self.architectures:
+                raise ValueError(f'Invalid architecture for APK repository: {arch_name}')
+
+        for arch_name in arch_names:
             binary_dir = os.path.join(path, self.components, arch_name)
             os.makedirs(binary_dir, exist_ok=True)
 
-            apk_pattern = f'dists/{repo_name}/{self.components}/*.apk'
+            apk_pattern = f'dists/{glob.escape(repo_name)}/{glob.escape(self.components)}/*.apk'
             apk_files = glob.glob(os.path.join(cwd, apk_pattern))
             apk_files_rel = [os.path.relpath(f, cwd) for f in apk_files]
 
             output_index = f'dists/{repo_name}/{self.components}/{arch_name}/APKINDEX.tar.gz'
-            cmd_index = ['apk', 'index', '-o', output_index, *apk_files_rel]
+            cmd_index = ['apk', 'index', '-o', output_index, '--', *apk_files_rel]
             ret_idx, out_idx, err_idx = execute(cmd_index, shell=False, cwd=cwd)
             if ret_idx != 0:
                 return ret_idx, out_idx, err_idx
@@ -134,20 +138,23 @@ class Apk(Pms):
 
         from ..models import Deployment
 
+        project = self._validate_template_value(deploy.project.slug, 'project')
+        name = self._validate_template_value(deploy.slug, 'slug')
+
         if deploy.source == Deployment.SOURCE_INTERNAL:
             return '{{protocol}}://{{server}}{media_url}{project}/{trailing_path}/{name}/{components}\n'.format(
                 media_url=self.media_url,
-                project=deploy.project.slug,
+                project=project,
                 trailing_path=get_setting('MIGASFREE_REPOSITORY_TRAILING_PATH'),
-                name=deploy.slug,
-                components=self.components,
+                name=name,
+                components=self._validate_template_value(self.components, 'components'),
             )
         elif deploy.source == Deployment.SOURCE_EXTERNAL:
             return '{{protocol}}://{{server}}/src/{project}/{trailing_path}/{name}/{components}\n'.format(
-                project=deploy.project.slug,
+                project=project,
                 trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                name=deploy.slug,
-                components=deploy.components,
+                name=name,
+                components=self._validate_template_value(deploy.components, 'components'),
             )
 
         return ''
