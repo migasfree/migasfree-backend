@@ -1,17 +1,49 @@
-import json
-
 from django.conf import settings
+from django.core.cache import cache
 from django.http import Http404, HttpResponse, JsonResponse
 from django.template import Context, Template
 from drf_spectacular.utils import OpenApiExample, OpenApiTypes, extend_schema
 from rest_framework import permissions, status, views
 from rest_framework.decorators import permission_classes, throttle_classes
 from rest_framework.response import Response
-from rest_framework.throttling import UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from ...secure import gpg_get_key
-from ...utils import uuid_validate
+from ...utils import get_client_ip, uuid_validate
 from .client_api import get_computer
+
+_PUBLIC_RATE_LIMIT_PREFIX = 'api_v4_public'
+
+
+def _is_public_rate_limited(request, scope):
+    rates = settings.REST_FRAMEWORK.get('DEFAULT_THROTTLE_RATES', {})
+    rate_str = rates.get(scope)
+    if not rate_str:
+        return False, None
+
+    num_requests, duration = AnonRateThrottle().parse_rate(rate_str)
+    if not num_requests or not duration:
+        return False, None
+
+    ip = get_client_ip(request) or 'unknown'
+    key = f'{_PUBLIC_RATE_LIMIT_PREFIX}:{scope}:{ip}'
+    if cache.add(key, 1, timeout=duration):
+        return False, None
+
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, timeout=duration)
+        return False, None
+
+    return count > num_requests, duration
+
+
+def _too_many_requests(duration):
+    response = HttpResponse('Too many requests', status=status.HTTP_429_TOO_MANY_REQUESTS, content_type='text/plain')
+    if duration:
+        response['Retry-After'] = str(int(duration))
+    return response
 
 LABEL_TEMPLATE = """
 <html>
@@ -46,7 +78,7 @@ LABEL_TEMPLATE = """
 """
 
 
-def get_computer_info(request, uuid=None):
+def _fetch_computer_info(request, uuid=None):
     _uuid = uuid_validate(uuid) if uuid else uuid_validate(request.GET.get('uuid', ''))
     _name = request.GET.get('name', '')
     if _uuid == '':
@@ -67,17 +99,29 @@ def get_computer_info(request, uuid=None):
     }
     result['search'] = result[settings.MIGASFREE_COMPUTER_SEARCH_FIELDS[0]]
 
-    return JsonResponse(result)
+    return result
+
+
+def get_computer_info(request, uuid=None):
+    limited, duration = _is_public_rate_limited(request, 'anon')
+    if limited:
+        return _too_many_requests(duration)
+
+    return JsonResponse(_fetch_computer_info(request, uuid))
 
 
 def computer_label(request, uuid=None):
     """
     To Print a Computer Label
     """
+    limited, duration = _is_public_rate_limited(request, 'anon')
+    if limited:
+        return _too_many_requests(duration)
+
     if not uuid:
         uuid = request.GET.get('uuid', '')
 
-    computer_info = json.loads(get_computer_info(request, uuid).content)
+    computer_info = _fetch_computer_info(request, uuid)
 
     template = Template(LABEL_TEMPLATE)
     context = Context(computer_info)
@@ -89,6 +133,10 @@ def get_key_repositories(request):
     """
     Returns the repositories public key
     """
+    limited, duration = _is_public_rate_limited(request, 'project_keys')
+    if limited:
+        return _too_many_requests(duration)
+
     return HttpResponse(gpg_get_key('migasfree-repository'), content_type='text/plain')
 
 

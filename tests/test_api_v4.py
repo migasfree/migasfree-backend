@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Permission
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpRequest
 from django.test import TestCase, override_settings
@@ -10,6 +11,7 @@ from migasfree.api_v4 import errmfs
 from migasfree.api_v4.api import get_computer, register_computer, upload_computer_info
 from migasfree.api_v4.api.packages import get_package_data, upload_server_set
 from migasfree.api_v4.views.client_api import api_v4
+from migasfree.api_v4.views.public_api import computer_label, get_computer_info, get_key_repositories
 from migasfree.client.models import Computer
 from migasfree.core.models import (
     Attribute,
@@ -398,3 +400,30 @@ class TestComputerAPI(TestCase):
 
         self.assertEqual(mock_unwrap.call_args.args[1], mixed_project.slug)
         self.assertNotEqual(mixed_project.slug, mixed_project.name)
+
+    def test_public_api_views_apply_rate_limiting(self):
+        cache.clear()
+        rates = {'anon': '1/minute', 'user': '1000/minute', 'project_keys': '1/minute'}
+        req = HttpRequest()
+        req.META['REMOTE_ADDR'] = '198.51.100.7'
+        req.META['SERVER_NAME'] = 'testserver'
+        req.META['SERVER_PORT'] = '80'
+
+        with (
+            override_settings(REST_FRAMEWORK={'DEFAULT_THROTTLE_RATES': rates}),
+            patch('migasfree.api_v4.views.public_api.get_computer', return_value=self.computer1),
+            patch('migasfree.api_v4.views.public_api.gpg_get_key', return_value='PUBKEY'),
+        ):
+            self.assertEqual(get_computer_info(req, self.computer1.uuid).status_code, 200)
+            resp_info = get_computer_info(req, self.computer1.uuid)
+            self.assertEqual(resp_info.status_code, 429)
+            self.assertEqual(resp_info['Retry-After'], '60')
+
+            cache.clear()
+            self.assertEqual(computer_label(req, self.computer1.uuid).status_code, 200)
+            self.assertEqual(computer_label(req, self.computer1.uuid).status_code, 429)
+
+            self.assertEqual(get_key_repositories(req).status_code, 200)
+            resp_key = get_key_repositories(req)
+            self.assertEqual(resp_key.status_code, 429)
+            self.assertEqual(resp_key['Retry-After'], '60')
