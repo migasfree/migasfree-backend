@@ -306,7 +306,9 @@ class ServerAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
                 computers, context={'request': request}, many=True, read_only=True
             )
 
-            inflicted = Computer.productive.filter(sync_attributes__in=[tag]).exclude(tags__in=[tag])
+            inflicted = Computer.productive.scope(request.user.userprofile).filter(sync_attributes__in=[tag]).exclude(
+                tags__in=[tag]
+            )
             serializer_inflicted = ComputerInfoSerializer(
                 inflicted, context={'request': request}, many=True, read_only=True
             )
@@ -320,7 +322,17 @@ class ServerAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
             )
 
         if request.method == 'PATCH':
-            computers = request.data.get('computers', [])
+            user = request.user.userprofile
+            requested_ids = request.data.get('computers', [])
+            if not user.is_view_all():
+                scoped_qs = Computer.objects.scope(user)
+                scoped_ids = set(scoped_qs.filter(id__in=requested_ids).values_list('id', flat=True))
+                existing_out_of_scope = set(
+                    tag.tags.exclude(id__in=scoped_qs.values('id')).values_list('id', flat=True)
+                )
+                computers = list(scoped_ids | existing_out_of_scope)
+            else:
+                computers = requested_ids
             tag.update_computers(computers)
 
             return Response(status=status.HTTP_204_NO_CONTENT)
@@ -405,7 +417,8 @@ class ClientAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
         """
 
         attribute = self.get_object()
-        logical_devices = attribute.logical_set.all()
+        logical_qs = Logical.objects.scope(request.user.userprofile)
+        logical_devices = logical_qs.filter(attributes=attribute)
 
         if request.method == 'GET':
             serializer = LogicalSerializer(logical_devices, many=True)
@@ -414,7 +427,7 @@ class ClientAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
 
         if request.method == 'PATCH':  # append cid attribute to logical devices
             for device_id in request.data:
-                device = get_object_or_404(Logical, pk=device_id)
+                device = get_object_or_404(logical_qs, pk=device_id)
                 if device not in logical_devices:
                     device.attributes.add(pk)
 
@@ -422,11 +435,10 @@ class ClientAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
 
         if request.method == 'PUT':  # replace cid attribute in logical devices
             for device in logical_devices:
-                if device in logical_devices:
-                    device.attributes.remove(pk)
+                device.attributes.remove(pk)
 
             for device_id in request.data:
-                device = get_object_or_404(Logical, pk=device_id)
+                device = get_object_or_404(logical_qs, pk=device_id)
                 device.attributes.add(pk)
 
             return Response(status=status.HTTP_201_CREATED)

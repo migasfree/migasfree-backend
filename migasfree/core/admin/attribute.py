@@ -18,6 +18,8 @@
 Attribute admin classes (ClientAttribute, ServerAttribute, AttributeSet).
 """
 
+from contextvars import ContextVar
+
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
 from django.db.models import Count, Prefetch, Q
@@ -33,6 +35,8 @@ from ..models import (
     Property,
     ServerAttribute,
 )
+
+_ADMIN_USER_VAR = ContextVar('server_attribute_admin_user', default=None)
 
 
 class ClientAttributeFilter(SimpleListFilter):
@@ -117,8 +121,17 @@ class ServerAttributeAdmin(admin.ModelAdmin):
 
         return queryset.annotate(total_computers=Count('computer', filter=computer_filter, distinct=True))
 
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        token = _ADMIN_USER_VAR.set(request.user.userprofile)
+        try:
+            return super().change_view(request, object_id, form_url=form_url, extra_context=extra_context)
+        finally:
+            _ADMIN_USER_VAR.reset(token)
+
     def inflicted_computers(self, obj):
-        ret = [str(c) for c in Computer.productive.filter(sync_attributes__in=[obj.pk]).exclude(tags__in=[obj.pk])]
+        user = _ADMIN_USER_VAR.get()
+        qs = Computer.productive.scope(user) if user else Computer.productive.all()
+        ret = [str(c) for c in qs.filter(sync_attributes__in=[obj.pk]).exclude(tags__in=[obj.pk])]
 
         return format_html_join(mark_safe('<br />'), '{}', ((item,) for item in ret))
 

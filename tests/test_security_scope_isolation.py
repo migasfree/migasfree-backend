@@ -13,10 +13,13 @@ from migasfree.core.models import (
     PackageSet,
     Platform,
     Project,
+    Property,
     Scope,
+    ServerAttribute,
     Store,
     UserProfile,
 )
+from migasfree.device.models import Capability, Connection, Device, Logical, Manufacturer, Model, Type
 
 
 class TestScopeIsolationH02(APITestCase):
@@ -83,6 +86,12 @@ class TestScopeIsolationH02(APITestCase):
                 'view_internalsource',
                 'add_internalsource',
                 'view_store',
+                'view_serverattribute',
+                'change_serverattribute',
+                'view_device',
+                'add_device',
+                'change_device',
+                'view_logical',
             )
         )
         self.user.user_permissions.add(*perms)
@@ -181,3 +190,68 @@ class TestScopeIsolationH02(APITestCase):
             self.assertEqual(delayed_resp.status_code, status.HTTP_200_OK)
             delayed_ids = [item['id'] for item in delayed_resp.json()]
             self.assertEqual(delayed_ids, [self.comp_a.id])
+
+    def test_server_attribute_computers_get_and_patch_preserve_out_of_scope(self):
+        prop = Property.objects.create(name='TagScope', prefix='TSC', sort='server')
+        tag = ServerAttribute.objects.create(property_att=prop, value='t1')
+        self.comp_a.sync_attributes.add(tag)
+        self.comp_b.sync_attributes.add(tag)
+        self.comp_b.tags.add(tag)
+
+        get_resp = self.client.get(f'/api/v1/token/tags/{tag.id}/computers/')
+        self.assertEqual(get_resp.status_code, status.HTTP_200_OK)
+        inflicted_ids = [item['id'] for item in get_resp.json()['inflicted']]
+        self.assertIn(self.comp_a.id, inflicted_ids)
+        self.assertNotIn(self.comp_b.id, inflicted_ids)
+
+        patch_resp = self.client.patch(
+            f'/api/v1/token/tags/{tag.id}/computers/',
+            {'computers': [self.comp_a.id]},
+            format='json',
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(tag.tags.filter(id=self.comp_a.id).exists())
+        self.assertTrue(tag.tags.filter(id=self.comp_b.id).exists())
+
+    def test_device_logical_application_available_and_replacement_enforce_scope(self):
+        self.assertEqual(
+            self.client.get('/api/v1/token/catalog/apps/available/', {'cid': self.comp_b.id}).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get('/api/v1/token/devices/devices/available/', {'cid': self.comp_b.id}).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get('/api/v1/token/devices/logical/available/', {'cid': self.comp_b.id}).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Replacement must reject out-of-scope target device
+        dev_type = Type.objects.create(name='PrinterT')
+        conn = Connection.objects.create(name='USBT', device_type=dev_type)
+        mfr = Manufacturer.objects.create(name='MfrT')
+        model = Model.objects.create(name='ModelT', manufacturer=mfr, device_type=dev_type)
+        dev_a = Device.objects.create(name='dev-a', model=model, connection=conn)
+        dev_b = Device.objects.create(name='dev-b', model=model, connection=conn)
+        cap = Capability.objects.create(name='ColorT')
+        attr_a = self.comp_a.get_cid_attribute()
+        attr_b = self.comp_b.get_cid_attribute()
+        dev_a.available_for_attributes.add(attr_a)
+        dev_b.available_for_attributes.add(attr_b)
+        log_b = Logical.objects.create(device=dev_b, capability=cap)
+        log_b.attributes.add(attr_b)
+
+        rep_resp = self.client.post(
+            f'/api/v1/token/devices/devices/{dev_a.id}/replacement/',
+            {'target': dev_b.id},
+            format='json',
+        )
+        self.assertEqual(rep_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+        patch_resp = self.client.patch(
+            f'/api/v1/token/computers/{self.comp_a.id}/',
+            {'assigned_logical_devices_to_cid': [log_b.id]},
+            format='json',
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_404_NOT_FOUND)

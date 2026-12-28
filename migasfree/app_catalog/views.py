@@ -96,7 +96,7 @@ class ApplicationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
             page int
         :return: ApplicationSerializer set
         """
-        computer = get_object_or_404(Computer, pk=request.GET.get('cid', 0))
+        computer = get_object_or_404(Computer.objects.scope(request.user.userprofile), pk=request.GET.get('cid', 0))
         category = request.GET.get('category', 0)
         level = request.GET.get('level', '')
         query = request.GET.get('q', '')

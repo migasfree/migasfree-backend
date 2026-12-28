@@ -125,7 +125,7 @@ class DeviceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
             page int
         :return: DeviceSerializer set
         """
-        computer = get_object_or_404(Computer, pk=request.GET.get('cid', 0))
+        computer = get_object_or_404(Computer.objects.scope(request.user.userprofile), pk=request.GET.get('cid', 0))
         query = request.GET.get('q', '')
 
         results = Device.objects.available_for_computer(computer, query, request.user.userprofile)
@@ -147,7 +147,7 @@ class DeviceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
         Exchanges computers from logical devices
         """
         source = self.get_object()
-        target = get_object_or_404(Device, id=request.data.get('target'))
+        target = get_object_or_404(self.get_queryset(), id=request.data.get('target'))
 
         Device.replacement(source, target)
 
@@ -255,12 +255,13 @@ class LogicalViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             page int
         :return: LogicalSerializer set
         """
-        computer = get_object_or_404(Computer, pk=request.GET.get('cid', 0))
+        computer = get_object_or_404(Computer.objects.scope(request.user.userprofile), pk=request.GET.get('cid', 0))
         query = request.GET.get('q', '')
         device = request.GET.get('did', 0)
 
         results = (
-            Logical.objects.select_related('device', 'device__model', 'capability')
+            Logical.objects.scope(request.user.userprofile)
+            .select_related('device', 'device__model', 'capability')
             .prefetch_related('device__available_for_attributes')
             .filter(
                 Q(device__available_for_attributes__in=computer.sync_attributes.values_list('id', flat=True))

@@ -113,7 +113,7 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
                 assigned_logical_devices_to_cid = []
 
             for item in assigned_logical_devices_to_cid:
-                logical_device = Logical.objects.get(pk=item)
+                logical_device = get_object_or_404(Logical.objects.scope(request.user.userprofile), pk=item)
                 model = Model.objects.get(device=logical_device.device)
                 if not Driver.objects.filter(
                     capability=logical_device.capability, model=model, project=computer.project
