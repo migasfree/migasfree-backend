@@ -112,11 +112,12 @@ def month_interval(begin_month='', end_month=''):
 
 
 class EventAggregator:
-    def __init__(self, data, model, field='project_id', dataset_label=None):
+    def __init__(self, data, model, field='project_id', dataset_label=None, user=None):
         self.data_list = data
         self.model = model
         self.field_name = field
         self.dataset_label = dataset_label or str(model._meta.verbose_name_plural)
+        self.user = user
         self.categories = self._get_categories()
         self.data_map = self._build_data_map()
 
@@ -125,7 +126,7 @@ class EventAggregator:
         if self.field_name is None:
             return {'total': self.dataset_label}
         elif self.field_name == 'project_id':
-            projects = Project.objects.only('id', 'name', 'platform')
+            projects = Project.objects.scope(self.user).only('id', 'name', 'platform')
             for project in projects:
                 categories[project.id] = project.name
         elif self.field_name == 'status':
@@ -222,13 +223,13 @@ class EventAggregator:
             current_date += timedelta(days=1)
 
 
-def event_by_month(data, begin_date, end_date, model, field='project_id'):
-    aggregator = EventAggregator(data, model, field)
+def event_by_month(data, begin_date, end_date, model, field='project_id', user=None):
+    aggregator = EventAggregator(data, model, field, user=user)
     return aggregator.aggregate(begin_date, end_date, frequency='month')
 
 
-def event_by_day(data, begin_date, end_date, model, field='project_id'):
-    aggregator = EventAggregator(data, model, field)
+def event_by_day(data, begin_date, end_date, model, field='project_id', user=None):
+    aggregator = EventAggregator(data, model, field, user=user)
     return aggregator.aggregate(begin_date, end_date, frequency='day')
 
 

@@ -1,5 +1,5 @@
-# Copyright (c) 2015-2025 Jose Antonio Chavarría <jachavar@gmail.com>
-# Copyright (c) 2015-2025 Alberto Gacías <alberto@migasfree.org>
+# Copyright (c) 2015-2026 Jose Antonio Chavarría <jachavar@gmail.com>
+# Copyright (c) 2015-2026 Alberto Gacías <alberto@migasfree.org>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -28,6 +28,8 @@ from django_redis import get_redis_connection
 from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, status
 from rest_framework.decorators import action, permission_classes
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.response import Response
 
 from ...client.models import Synchronization
@@ -49,6 +51,23 @@ def daterange(start_date, end_date):
 class SyncStatsViewSet(EventProjectViewSet):
     serializer_class = None
 
+    def _resolve_sync_scope(self, request, key_suffix):
+        raw_project_id = request.query_params.get('project_id')
+        try:
+            project_id = int(raw_project_id) if raw_project_id not in (None, '') else 0
+        except (TypeError, ValueError) as exc:
+            raise DRFValidationError({'project_id': _('Invalid project ID.')}) from exc
+
+        user = request.user.userprofile
+        if project_id:
+            get_object_or_404(Project.objects.scope(user), pk=project_id)
+            return project_id, f'migasfree:stats:{project_id}:{key_suffix}'
+
+        if not user.is_view_all():
+            raise PermissionDenied(_('Project filter is required for scoped users.'))
+
+        return 0, f'migasfree:stats:{key_suffix}'
+
     @action(methods=['get'], detail=False)
     def yearly(self, request):
         """
@@ -60,7 +79,6 @@ class SyncStatsViewSet(EventProjectViewSet):
         """
         begin = int(request.query_params.get('begin', time.localtime()[0]))
         end = int(request.query_params.get('end', time.localtime()[0] + 1))
-        project_id = int(request.query_params.get('project_id', 0))
 
         try:
             validators.validate_year(begin)
@@ -68,10 +86,7 @@ class SyncStatsViewSet(EventProjectViewSet):
         except ValidationError as e:
             return Response(e, status=status.HTTP_404_NOT_FOUND)
 
-        key = 'migasfree:stats:years'
-        if project_id:
-            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
-            key = f'migasfree:stats:{project_id}:years'
+        _project_id, key = self._resolve_sync_scope(request, 'years')
 
         con = get_redis_connection()
         stats = []
@@ -107,12 +122,7 @@ class SyncStatsViewSet(EventProjectViewSet):
 
         begin += relativedelta(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-        project_id = request.query_params.get('project_id', 0)
-
-        key = 'migasfree:stats:months'
-        if project_id:
-            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
-            key = f'migasfree:stats:{project_id}:months'
+        project_id, key = self._resolve_sync_scope(request, 'months')
 
         con = get_redis_connection()
         labels = []
@@ -168,12 +178,7 @@ class SyncStatsViewSet(EventProjectViewSet):
         except ValueError:
             begin = end - timedelta(days=settings.DAILY_RANGE)
 
-        project_id = request.query_params.get('project_id', 0)
-
-        key = 'migasfree:stats:days'
-        if project_id:
-            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
-            key = f'migasfree:stats:{project_id}:days'
+        project_id, key = self._resolve_sync_scope(request, 'days')
 
         con = get_redis_connection()
         labels = []
@@ -222,12 +227,7 @@ class SyncStatsViewSet(EventProjectViewSet):
         except ValueError:
             end = datetime(now[0], now[1], now[2], now[3]) + hour
 
-        project_id = request.query_params.get('project_id', 0)
-
-        key = 'migasfree:stats:hours'
-        if project_id:
-            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
-            key = f'migasfree:stats:{project_id}:hours'
+        project_id, key = self._resolve_sync_scope(request, 'hours')
 
         con = get_redis_connection()
         labels = []

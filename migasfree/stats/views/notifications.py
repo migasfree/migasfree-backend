@@ -1,5 +1,5 @@
-# Copyright (c) 2015-2025 Jose Antonio Chavarría <jachavar@gmail.com>
-# Copyright (c) 2015-2025 Alberto Gacías <alberto@migasfree.org>
+# Copyright (c) 2015-2026 Jose Antonio Chavarría <jachavar@gmail.com>
+# Copyright (c) 2015-2026 Alberto Gacías <alberto@migasfree.org>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -104,6 +104,10 @@ class NotificationStatsViewSet(viewsets.ViewSet):
     )
     @action(methods=['get'], detail=False, url_path='month')
     def by_month(self, request):
+        user = request.user.userprofile
+        if not user.is_superuser and not user.is_view_all():
+            return Response({'x_labels': [], 'data': {}}, status=status.HTTP_200_OK)
+
         begin_date, end_date = month_interval(
             begin_month=request.query_params.get('begin', ''), end_month=request.query_params.get('end', '')
         )

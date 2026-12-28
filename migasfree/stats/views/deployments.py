@@ -64,16 +64,25 @@ class DeploymentStatsViewSet(viewsets.ViewSet):
 
     @action(methods=['get'], detail=True)
     def timeline(self, request, pk=None):
-        deploy = get_object_or_404(Deployment.objects.scope(request.user.userprofile), pk=pk)
+        user = request.user.userprofile
+        deploy = get_object_or_404(Deployment.objects.scope(user), pk=pk)
 
-        con = get_redis_connection()
-
-        response = {
-            'computers': {
+        if user.is_view_all():
+            con = get_redis_connection()
+            counts = {
                 'assigned': con.scard(f'migasfree:deployments:{deploy.id}:computers'),
                 'ok': con.scard(f'migasfree:deployments:{deploy.id}:ok'),
                 'error': con.scard(f'migasfree:deployments:{deploy.id}:error'),
-            },
+            }
+        else:
+            counts = {
+                'assigned': len(self._get_deployment_set(request, pk, 'computers')),
+                'ok': len(self._get_deployment_set(request, pk, 'ok')),
+                'error': len(self._get_deployment_set(request, pk, 'error')),
+            }
+
+        response = {
+            'computers': counts,
             'schedule': deploy.schedule_timeline(),
         }
 
