@@ -115,6 +115,9 @@ class Pacman(Pms):
 
         from ..models import Deployment
 
+        project = self._validate_template_value(deploy.project.slug, 'project', forbid_brackets=True)
+        name = self._validate_template_value(deploy.slug, 'slug', forbid_brackets=True)
+
         if deploy.source == Deployment.SOURCE_INTERNAL:
             return """[{name}]
 SigLevel = {siglevel}
@@ -124,15 +127,15 @@ Server = {{protocol}}://{{server}}{media_url}{project}/{trailing_path}/{name}/{c
                 siglevel=self.siglevel,
                 media_url=self.media_url,
                 trailing_path=get_setting('MIGASFREE_REPOSITORY_TRAILING_PATH'),
-                project=deploy.project.slug,
-                name=deploy.slug,
+                project=project,
+                name=name,
                 components=self.components,
             )
         elif deploy.source == Deployment.SOURCE_EXTERNAL:
             return '[{name}]\nServer = {{protocol}}://{{server}}/src/{project}/{trailing_path}/{name}\n\n'.format(
-                project=deploy.project.slug,
+                project=project,
                 trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                name=deploy.slug,
+                name=name,
             )
 
         return ''

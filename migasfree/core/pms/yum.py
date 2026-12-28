@@ -15,8 +15,12 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 
+import re
+
 from ...utils import execute, get_setting
 from .pms import Pms
+
+_YUM_OPTION_RE = re.compile(r'^[A-Za-z0-9_.-]+=[^\s\[\]\r\n\x00]+$')
 
 
 class Yum(Pms):
@@ -107,6 +111,9 @@ class Yum(Pms):
 
         from ..models import Deployment
 
+        project = self._validate_template_value(deploy.project.slug, 'project', forbid_brackets=True)
+        name = self._validate_template_value(deploy.slug, 'slug', forbid_brackets=True)
+
         if deploy.source == Deployment.SOURCE_INTERNAL:
             return """[REPO-{name}]
 name=REPO-{name}
@@ -118,11 +125,23 @@ gpgcheck=0
 gpgkey=file://{{keys_path}}/{{server}}/repositories.pub
 """.format(
                 media_url=self.media_url,
-                project=deploy.project.slug,
+                project=project,
                 trailing_path=get_setting('MIGASFREE_REPOSITORY_TRAILING_PATH'),
-                name=deploy.slug,
+                name=name,
             )
         elif deploy.source == Deployment.SOURCE_EXTERNAL:
+            options_lines = []
+            if deploy.options:
+                raw_options = self._validate_template_value(deploy.options, 'options', forbid_brackets=True)
+                for token in raw_options.split(' '):
+                    if not token:
+                        continue
+                    if not _YUM_OPTION_RE.match(token):
+                        raise ValueError(f'Invalid YUM repository option: {token}')
+                    options_lines.append(token)
+            options = '\n'.join(options_lines)
+            suite = self._validate_template_value(deploy.suite, 'suite', forbid_brackets=True)
+
             normal_template = """[EXTERNAL-{name}]
 name=EXTERNAL-{name}
 baseurl={{protocol}}://{{server}}/src/{project}/{trailing_path}/{name}/{suite}/$basearch/
@@ -134,25 +153,26 @@ baseurl={{protocol}}://{{server}}/src/{project}/{trailing_path}/{name}/{suite}/{
 {options}
 """
             if deploy.components:
+                raw_components = self._validate_template_value(deploy.components, 'components', forbid_brackets=True)
                 template = ''
-                for component in deploy.components.split(' '):
+                for component in raw_components.split(' '):
                     template += components_template.format(
-                        project=deploy.project.slug,
-                        name='{}-{}'.format(deploy.slug, component.replace('/', '-')),
+                        project=project,
+                        name='{}-{}'.format(name, component.replace('/', '-')),
                         trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                        suite=deploy.suite,
-                        options=deploy.options.replace(' ', '\n') if deploy.options else '',
+                        suite=suite,
+                        options=options,
                         component=component,
                     )
 
                 return template
             else:
                 return normal_template.format(
-                    project=deploy.project.slug,
-                    name=deploy.slug,
+                    project=project,
+                    name=name,
                     trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                    suite=deploy.suite,
-                    options=deploy.options.replace(' ', '\n') if deploy.options else '',
+                    suite=suite,
+                    options=options,
                 )
 
         return ''

@@ -42,6 +42,17 @@ class Pms:
 
         return self.name
 
+    @staticmethod
+    def _validate_template_value(value, field_name, forbid_brackets=False):
+        if value is None:
+            return ''
+        text = str(value)
+        if any(ch in text for ch in ('\r', '\n', '\x00')):
+            raise ValueError(f'Invalid control character in repository template field: {field_name}')
+        if forbid_brackets and ('[' in text or ']' in text):
+            raise ValueError(f'Invalid bracket character in repository template field: {field_name}')
+        return text
+
     def create_repository(self, path, arch):
         """
         (int, string, string) create_repository(

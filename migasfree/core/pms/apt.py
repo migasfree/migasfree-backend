@@ -109,7 +109,12 @@ class Apt(Pms):
                     pass
             return lines
 
-        for arch_name in arch.split():
+        arch_list = arch.split()
+        for arch_name in arch_list:
+            if arch_name not in self.architectures:
+                raise ValueError(f'Invalid architecture for APT repository: {arch_name}')
+
+        for arch_name in arch_list:
             binary_dir = os.path.join(path, self.components, f'binary-{arch_name}')
             os.makedirs(binary_dir, exist_ok=True)
 
@@ -334,24 +339,29 @@ class Apt(Pms):
 
         from ..models import Deployment
 
+        project = self._validate_template_value(deploy.project.slug, 'project')
+        name = self._validate_template_value(deploy.slug, 'slug')
         if deploy.source == Deployment.SOURCE_INTERNAL:
             return 'deb {{protocol}}://{{server}}{media_url}{project}/{trailing_path} {name} {components}\n'.format(
                 media_url=self.media_url,
-                project=deploy.project.slug,
+                project=project,
                 trailing_path=get_setting('MIGASFREE_REPOSITORY_TRAILING_PATH'),
-                name=deploy.slug,
+                name=name,
                 components=self.components,
             )
         elif deploy.source == Deployment.SOURCE_EXTERNAL:
+            options = self._validate_template_value(deploy.options, 'options') if deploy.options else ''
+            suite = self._validate_template_value(deploy.suite, 'suite')
+            components = self._validate_template_value(deploy.components, 'components')
             return (
                 'deb {options} {{protocol}}://{{server}}/src/{project}/{trailing_path}/{name} '
                 '{suite} {components}\n'.format(
-                    options=deploy.options if deploy.options else '',
-                    project=deploy.project.slug,
+                    options=options,
+                    project=project,
                     trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                    name=deploy.slug,
-                    suite=deploy.suite,
-                    components=deploy.components,
+                    name=name,
+                    suite=suite,
+                    components=components,
                 )
             )
 
