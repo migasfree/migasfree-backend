@@ -93,17 +93,12 @@ class UserProfileAdmin(admin.ModelAdmin):
         if not is_superuser:
             disabled_fields |= {
                 'username',
-                'is_superuser',
-                'user_permissions',
-            }
-
-        # Prevent non-superusers from editing their own permissions
-        if not is_superuser and obj is not None and obj == request.user:
-            disabled_fields |= {
+                'is_active',
                 'is_staff',
                 'is_superuser',
                 'groups',
                 'user_permissions',
+                'domains',
             }
 
         for item in disabled_fields:

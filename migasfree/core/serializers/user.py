@@ -75,7 +75,7 @@ class GroupWriteSerializer(serializers.ModelSerializer):
 
 
 class UserProfileWriteSerializer(serializers.ModelSerializer):
-    PRIVILEGED_FIELDS = ('is_superuser', 'is_staff', 'groups', 'user_permissions', 'domains')
+    PRIVILEGED_FIELDS = ('is_superuser', 'is_staff', 'is_active', 'groups', 'user_permissions', 'domains')
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -84,6 +84,39 @@ class UserProfileWriteSerializer(serializers.ModelSerializer):
             for field in self.PRIVILEGED_FIELDS:
                 if field in attrs:
                     raise serializers.ValidationError({field: _('Only superusers can modify this field.')})
+
+            if self.instance is not None:
+                new_domain = attrs.get('domain_preference', self.instance.domain_preference)
+                new_scope = attrs.get('scope_preference', self.instance.scope_preference)
+                has_domains = self.instance.domains.exists()
+
+                if (
+                    'domain_preference' in attrs
+                    and new_domain is not None
+                    and not self.instance.domains.filter(pk=new_domain.pk).exists()
+                ):
+                    raise serializers.ValidationError(
+                        {'domain_preference': _('You cannot select a domain you do not belong to.')}
+                    )
+
+                if 'scope_preference' in attrs and new_scope is not None:
+                    if new_scope.user_id != self.instance.pk:
+                        raise serializers.ValidationError(
+                            {'scope_preference': _('You cannot select a scope you do not own.')}
+                        )
+                    if (
+                        has_domains
+                        and new_scope.domain_id is not None
+                        and not self.instance.domains.filter(pk=new_scope.domain_id).exists()
+                    ):
+                        raise serializers.ValidationError(
+                            {'scope_preference': _('You cannot select a scope from a domain you do not belong to.')}
+                        )
+
+                if has_domains and new_domain is None and new_scope is None:
+                    raise serializers.ValidationError(
+                        {'domain_preference': _('Users assigned to domains must keep a domain or scope preference.')}
+                    )
 
         return super().validate(attrs)
 

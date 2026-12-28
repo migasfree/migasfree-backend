@@ -8,7 +8,7 @@ from django.contrib import admin
 from django.contrib.auth.models import Group, Permission
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.authtoken.models import Token
@@ -17,7 +17,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from migasfree.app_catalog.models import Application, Category, PackagesByProject
 from migasfree.client.models import Computer
-from migasfree.core.admin import ServerAttributeAdmin
+from migasfree.core.admin import ServerAttributeAdmin, UserProfileAdmin
 from migasfree.core.models import (
     Domain,
     Platform,
@@ -45,8 +45,10 @@ class TestUserProfileSecurity(APITestCase):
         self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
         self.client.force_authenticate(user=self.other)
         response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.admin.pk}))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.json()['token'], '')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        request = RequestFactory().get('/')
+        request.user = self.other
+        self.assertEqual(UserProfileSerializer(self.admin, context={'request': request}).data['token'], '')
 
     def test_user_can_read_own_token(self):
         self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
@@ -64,7 +66,7 @@ class TestUserProfileSecurity(APITestCase):
         self.other.user_permissions.add(Permission.objects.get(codename='add_userprofile'))
         self.client.force_authenticate(user=self.other)
         response = self.client.post(reverse('userprofile-set-token', kwargs={'pk': self.admin.pk}))
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_non_superuser_cannot_change_superuser_password(self):
         self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
@@ -120,6 +122,75 @@ class TestUserProfileSecurity(APITestCase):
         )
         self.assertFalse(serializer.is_valid())
         self.assertIn('is_superuser', serializer.errors)
+
+    def test_non_superuser_cannot_modify_is_active(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        response = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': self.other.pk}),
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.other.refresh_from_db()
+        self.assertTrue(self.other.is_active)
+
+    def test_non_superuser_cannot_escape_domain_scope(self):
+        d1 = Domain.objects.create(name='R2-D1')
+        d2 = Domain.objects.create(name='R2-D2')
+        self.other.domains.add(d1)
+        self.other.domain_preference = d1
+        self.other.save()
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+
+        resp_clear = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': self.other.pk}),
+            {'domain_preference': None, 'scope_preference': None},
+            format='json',
+        )
+        self.assertEqual(resp_clear.status_code, status.HTTP_400_BAD_REQUEST)
+
+        resp_other = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': self.other.pk}),
+            {'domain_preference': d2.pk},
+            format='json',
+        )
+        self.assertEqual(resp_other.status_code, status.HTTP_400_BAD_REQUEST)
+        self.other.refresh_from_db()
+        self.assertEqual(self.other.domain_preference_id, d1.pk)
+
+    def test_non_superuser_cannot_reset_other_non_superuser_password_and_superuser_rotates_token(self):
+        victim = UserProfile.objects.create(
+            username='r2_victim', email='victim@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        old_token, _ = Token.objects.get_or_create(user=victim)
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        resp_forbidden = self.client.put(
+            reverse('userprofile-set-password', kwargs={'pk': victim.pk}),
+            {'password': 'NewStrongPassword!42', 'password2': 'NewStrongPassword!42'},
+        )
+        self.assertEqual(resp_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        resp_ok = self.client.put(
+            reverse('userprofile-set-password', kwargs={'pk': victim.pk}),
+            {'password': 'NewStrongPassword!42', 'password2': 'NewStrongPassword!42'},
+        )
+        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+        self.assertNotEqual(Token.objects.get(user=victim).key, old_token.key)
+
+    def test_non_superuser_admin_form_disables_privileged_fields_for_other_users(self):
+        self.other.is_staff = True
+        self.other.save()
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        model_admin = UserProfileAdmin(UserProfile, admin.site)
+        request = RequestFactory().get('/')
+        request.user = self.other
+        form = model_admin.get_form(request, obj=self.admin, change=True)
+        for field in ('username', 'is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions', 'domains'):
+            self.assertTrue(form.base_fields[field].disabled, f'{field} should be disabled')
 
 
 class TestMessageViewSetPermissions(APITestCase):

@@ -88,14 +88,18 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
         return UserProfileSerializer
 
     def get_queryset(self):
-        if self.request is None:
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
             return UserProfile.objects.none()
 
-        return self.queryset.select_related('domain_preference', 'scope_preference').prefetch_related(
+        qs = self.queryset.select_related('domain_preference', 'scope_preference').prefetch_related(
             'domains',
             'groups',
             'user_permissions',
         )
+        if not self.request.user.is_superuser:
+            qs = qs.filter(pk=self.request.user.pk)
+
+        return qs
 
     @action(methods=['get'], detail=False, url_path='domain-admins')
     def domain_admins(self, request):
@@ -130,17 +134,18 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
         url_path='change-password',
     )
     def set_password(self, request, pk=None):
-        user = self.get_object()
-        if user.is_superuser and not request.user.is_superuser:
+        if not request.user.is_superuser:
             return Response(
-                {'detail': gettext('Only superusers can change a superuser password.')},
+                {'detail': gettext('Only superusers can reset user passwords.')},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        user = self.get_object()
         serializer = ChangePasswordSerializer(data=request.data)
 
         if serializer.is_valid():
             user.update_password(serializer.validated_data.get('password'))
+            user.update_token()
 
             return Response({'detail': gettext('Password changed!')}, status=status.HTTP_200_OK)
 
