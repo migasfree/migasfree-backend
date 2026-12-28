@@ -32,7 +32,7 @@ from ...filters import (
     UserProfileFilter,
 )
 from ...models import Attribute, Domain, Scope, UserProfile
-from ...permissions import StrictDjangoModelPermissions
+from ...permissions import IsSuperUser, StrictDjangoModelPermissions
 from ...serializers import (
     ChangePasswordSerializer,
     DomainListSerializer,
@@ -244,14 +244,25 @@ class DomainViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
 
         return DomainSerializer
 
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsSuperUser()]
+
+        return super().get_permissions()
+
     def get_queryset(self):
-        if self.request is None:
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
             return Domain.objects.none()
 
-        if self.action == 'list':
-            return self.queryset
+        qs = self.queryset
+        user = self.request.user.userprofile
+        if not user.is_superuser and not user.is_view_all():
+            qs = qs.filter(pk__in=user.domains.values_list('id', flat=True))
 
-        return self.queryset.prefetch_related(
+        if self.action == 'list':
+            return qs
+
+        return qs.prefetch_related(
             'included_attributes',
             'included_attributes__property_att',
             'excluded_attributes',

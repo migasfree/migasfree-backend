@@ -276,6 +276,42 @@ class TestUserProfileSecurity(APITestCase):
         self.assertFalse(s_create_dom.is_valid())
         self.assertIn('domain_preference', s_create_dom.errors)
 
+    def test_domain_viewset_scopes_reads_and_restricts_mutations_to_superuser(self):
+        d1 = Domain.objects.create(name='R3-H03-D1')
+        d2 = Domain.objects.create(name='R3-H03-D2')
+        self.other.domains.add(d1)
+        self.other.domain_preference = d1
+        self.other.save()
+        for codename in ('view_domain', 'add_domain', 'change_domain', 'delete_domain'):
+            self.other.user_permissions.add(Permission.objects.get(codename=codename))
+
+        self.client.force_authenticate(user=self.other)
+        list_resp = self.client.get(reverse('domain-list'))
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        returned_ids = {item['id'] for item in list_resp.json()['results']}
+        self.assertEqual(returned_ids, {d1.pk})
+
+        self.assertEqual(
+            self.client.get(reverse('domain-detail', kwargs={'pk': d2.pk})).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(reverse('domain-list'), {'name': 'evil-dom', 'domain_admins': []}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(
+                reverse('domain-detail', kwargs={'pk': d1.pk}),
+                {'domain_admins': [self.other.pk]},
+                format='json',
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(reverse('domain-detail', kwargs={'pk': d1.pk})).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
     def test_non_superuser_cannot_reset_other_non_superuser_password_and_superuser_rotates_token(self):
         victim = UserProfile.objects.create(
             username='r2_victim', email='victim@example.com', password='StrongPassword!99', is_superuser=False
