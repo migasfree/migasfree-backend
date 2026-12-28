@@ -80,7 +80,7 @@ class UserProfileWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
-        if request is not None and (not user or not user.is_superuser):
+        if not user or not user.is_superuser:
             for field in self.PRIVILEGED_FIELDS:
                 if field in attrs:
                     raise serializers.ValidationError({field: _('Only superusers can modify this field.')})
@@ -153,10 +153,9 @@ class UserProfileSerializer(UserDetailsSerializer):
     @extend_schema_field(serializers.CharField)
     def get_token(self, obj):
         request = self.context.get('request')
-        if request is not None:
-            user = getattr(request, 'user', None)
-            if not user or not user.is_authenticated or user.id != obj.id:
-                return ''
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated or user.id != obj.id:
+            return ''
 
         try:
             return obj.get_token()

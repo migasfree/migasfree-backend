@@ -102,6 +102,7 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
         serializer = UserProfileSerializer(
             UserProfile.objects.filter(groups__in=[Group.objects.get(name='Domain Admin')]).order_by('username'),
             many=True,
+            context={'request': request},
         )
 
         return Response(serializer.data, status=status.HTTP_200_OK)

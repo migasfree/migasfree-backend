@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from asgiref.testing import ApplicationCommunicator
 from django.contrib import admin
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase, TransactionTestCase, override_settings
@@ -27,6 +27,7 @@ from migasfree.core.models import (
     ServerAttribute,
     UserProfile,
 )
+from migasfree.core.serializers import UserProfileSerializer, UserProfileWriteSerializer
 from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, StatsConsumer
 
 
@@ -94,6 +95,31 @@ class TestUserProfileSecurity(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.other.refresh_from_db()
         self.assertFalse(self.other.is_superuser)
+
+    def test_domain_admins_does_not_leak_tokens(self):
+        group, _ = Group.objects.get_or_create(name='Domain Admin')
+        self.admin.groups.add(group)
+        Token.objects.get_or_create(user=self.admin)
+        self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(reverse('userprofile-domain-admins'))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        admin_rows = [row for row in response.json() if row['id'] == self.admin.pk]
+        self.assertEqual(len(admin_rows), 1)
+        self.assertEqual(admin_rows[0]['token'], '')
+
+    def test_get_token_fails_closed_without_request_context(self):
+        Token.objects.get_or_create(user=self.admin)
+        self.assertEqual(UserProfileSerializer(self.admin).data['token'], '')
+
+    def test_write_serializer_fails_closed_without_request_context(self):
+        serializer = UserProfileWriteSerializer(
+            instance=self.other,
+            data={'is_superuser': True},
+            partial=True,
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('is_superuser', serializer.errors)
 
 
 class TestMessageViewSetPermissions(APITestCase):
