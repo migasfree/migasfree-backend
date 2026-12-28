@@ -20,7 +20,7 @@ from graphene_django import DjangoObjectType
 from migasfree.core.models import Deployment, Domain, Platform, Project, Schedule
 from migasfree.core.schema.deployment import DeploymentType, DomainType, ScheduleType
 from migasfree.core.schema.project import ProjectType
-from migasfree.schema_auth import get_scoped_user
+from migasfree.schema_auth import get_authorized_user
 
 
 class PlatformType(DjangoObjectType):
@@ -38,25 +38,28 @@ class Query:
     all_domains = graphene.List(DomainType)
 
     def resolve_all_platforms(self, info, **kwargs):
-        return Platform.objects.scope(get_scoped_user(info))
+        return Platform.objects.scope(get_authorized_user(info, 'core.view_platform'))
 
     def resolve_all_projects(self, info, **kwargs):
-        return Project.objects.scope(get_scoped_user(info)).select_related('platform')
+        return Project.objects.scope(get_authorized_user(info, 'core.view_project')).select_related('platform')
 
     def resolve_project(self, info, id):
-        return Project.objects.scope(get_scoped_user(info)).get(pk=id)
+        return Project.objects.scope(get_authorized_user(info, 'core.view_project')).get(pk=id)
 
     def resolve_deployment(self, info, id):
-        return Deployment.objects.scope(get_scoped_user(info)).get(pk=id)
+        return Deployment.objects.scope(get_authorized_user(info, 'core.view_deployment')).get(pk=id)
 
     def resolve_all_deployments(self, info, **kwargs):
-        return Deployment.objects.scope(get_scoped_user(info)).select_related('project', 'schedule', 'domain')
+        return Deployment.objects.scope(get_authorized_user(info, 'core.view_deployment')).select_related(
+            'project', 'schedule', 'domain'
+        )
 
     def resolve_all_schedules(self, info, **kwargs):
+        get_authorized_user(info, 'core.view_schedule')
         return Schedule.objects.all()
 
     def resolve_all_domains(self, info, **kwargs):
-        user = get_scoped_user(info)
+        user = get_authorized_user(info, 'core.view_domain')
         if user.is_superuser or user.is_view_all():
             return Domain.objects.all()
         return user.domains.all()

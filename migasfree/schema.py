@@ -31,34 +31,79 @@ import migasfree.core.schema
 import migasfree.device.schema
 
 GRAPHQL_MAX_DEPTH = 8
+GRAPHQL_MAX_FIELDS = 100
 
 
 class _MaxDepthValidationRule(ValidationRule):
     max_depth = GRAPHQL_MAX_DEPTH
+    max_fields = GRAPHQL_MAX_FIELDS
 
-    def _measure_depth(self, node, fragments, depth=0):
+    def _measure_node_height(self, node, fragments, visiting, memo):
         selection_set = getattr(node, 'selection_set', None)
         if not selection_set:
-            return depth
+            return 0
 
-        max_child = depth
+        max_child = 0
         for selection in selection_set.selections:
             if isinstance(selection, FieldNode):
                 if selection.name.value.startswith('__'):
                     continue
-                child_depth = self._measure_depth(selection, fragments, depth + 1)
+                child_height = 1 + self._measure_node_height(selection, fragments, visiting, memo)
             elif isinstance(selection, InlineFragmentNode):
-                child_depth = self._measure_depth(selection, fragments, depth)
+                child_height = self._measure_node_height(selection, fragments, visiting, memo)
             elif hasattr(selection, 'name'):
-                frag = fragments.get(selection.name.value)
-                child_depth = self._measure_depth(frag, fragments, depth) if frag else depth
+                frag_name = selection.name.value
+                if frag_name in visiting:
+                    continue
+                if frag_name in memo:
+                    child_height = memo[frag_name]
+                else:
+                    frag = fragments.get(frag_name)
+                    if frag:
+                        visiting.add(frag_name)
+                        try:
+                            child_height = self._measure_node_height(frag, fragments, visiting, memo)
+                        finally:
+                            visiting.discard(frag_name)
+                        memo[frag_name] = child_height
+                    else:
+                        child_height = 0
             else:
-                child_depth = depth
+                child_height = 0
 
-            if child_depth > max_child:
-                max_child = child_depth
+            if child_height > max_child:
+                max_child = child_height
 
         return max_child
+
+    def _count_fields(self, node, fragments, visiting):
+        selection_set = getattr(node, 'selection_set', None)
+        if not selection_set:
+            return 0
+
+        total = 0
+        for selection in selection_set.selections:
+            if isinstance(selection, FieldNode):
+                if selection.name.value.startswith('__'):
+                    continue
+                total += 1 + self._count_fields(selection, fragments, visiting)
+            elif isinstance(selection, InlineFragmentNode):
+                total += self._count_fields(selection, fragments, visiting)
+            elif hasattr(selection, 'name'):
+                frag_name = selection.name.value
+                if frag_name in visiting:
+                    continue
+                frag = fragments.get(frag_name)
+                if frag:
+                    visiting.add(frag_name)
+                    try:
+                        total += self._count_fields(frag, fragments, visiting)
+                    finally:
+                        visiting.discard(frag_name)
+            if total > self.max_fields:
+                return total
+
+        return total
 
     def enter_operation_definition(self, node, *_args):
         fragments = {
@@ -66,10 +111,20 @@ class _MaxDepthValidationRule(ValidationRule):
             for defn in self.context.document.definitions
             if isinstance(defn, FragmentDefinitionNode)
         }
-        depth = self._measure_depth(node, fragments, 0)
+        depth = self._measure_node_height(node, fragments, set(), {})
         if depth > self.max_depth:
             self.report_error(
                 GraphQLError(f'Query depth {depth} exceeds maximum allowed depth of {self.max_depth}.', nodes=[node])
+            )
+            return
+
+        field_count = self._count_fields(node, fragments, set())
+        if field_count > self.max_fields:
+            self.report_error(
+                GraphQLError(
+                    f'Query field count {field_count} exceeds maximum allowed limit of {self.max_fields}.',
+                    nodes=[node],
+                )
             )
 
 

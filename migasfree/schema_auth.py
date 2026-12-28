@@ -31,3 +31,12 @@ def get_scoped_user(info):
         return user
 
     return UserProfile.objects.get(pk=user.pk)
+
+
+def get_authorized_user(info, perm):
+    """Return the authenticated UserProfile if it holds the required permission or is superuser."""
+    user = get_scoped_user(info)
+    if user.is_superuser or user.has_perm(perm):
+        return user
+
+    raise GraphQLError('Permission denied.')

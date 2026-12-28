@@ -433,8 +433,33 @@ class TestGraphQLAuth(TestCase):
     @override_settings(DEBUG=False)
     def test_introspection_disabled_when_not_debug(self):
         response = self._post('{ __schema { types { name } } }', HTTP_AUTHORIZATION=f'Token {self.token.key}')
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('errors', response.json())
+
+    def test_cyclic_fragments_do_not_crash(self):
+        query = (
+            'query { ...A } '
+            'fragment A on Query { ...B allPlatforms { id } } '
+            'fragment B on Query { ...A }'
+        )
+        response = self._post(query, HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('errors', response.json())
+
+    def test_field_count_limit_blocks_alias_amplification(self):
+        aliases = ' '.join(f'p{i}: allPlatforms {{ id }}' for i in range(60))
+        response = self._post(f'{{ {aliases} }}', HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('maximum allowed limit', str(response.json()['errors']))
+
+    def test_user_without_view_permission_denied(self):
+        limited = UserProfile.objects.create(
+            username='gql_limited', email='gqll@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        limited_token, _ = Token.objects.get_or_create(user=limited)
+        response = self._post('{ allPlatforms { id } }', HTTP_AUTHORIZATION=f'Token {limited_token.key}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('Permission denied', str(response.json().get('errors', '')))
 
 
 class _WebsocketCommunicator(ApplicationCommunicator):

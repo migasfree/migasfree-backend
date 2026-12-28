@@ -24,7 +24,7 @@ from migasfree.app_catalog.models import (
     Policy,
     PolicyGroup,
 )
-from migasfree.schema_auth import get_scoped_user
+from migasfree.schema_auth import get_authorized_user
 
 
 class CategoryType(DjangoObjectType):
@@ -74,39 +74,61 @@ class Query:
     policy_group = graphene.Field(PolicyGroupType, id=graphene.ID())
 
     def resolve_all_categories(self, info, **kwargs):
+        get_authorized_user(info, 'app_catalog.view_category')
         return Category.objects.all()
 
     def resolve_category(self, info, id):
+        get_authorized_user(info, 'app_catalog.view_category')
         return Category.objects.get(pk=id)
 
     def resolve_all_applications(self, info, **kwargs):
+        get_authorized_user(info, 'app_catalog.view_application')
         return Application.objects.select_related('category').prefetch_related('available_for_attributes').all()
 
     def resolve_application(self, info, id):
+        get_authorized_user(info, 'app_catalog.view_application')
         return Application.objects.select_related('category').prefetch_related('available_for_attributes').get(pk=id)
 
     def resolve_all_packages_by_projects(self, info, **kwargs):
-        return PackagesByProject.objects.scope(get_scoped_user(info)).select_related('application', 'project')
+        return PackagesByProject.objects.scope(
+            get_authorized_user(info, 'app_catalog.view_packagesbyproject')
+        ).select_related('application', 'project')
 
     def resolve_packages_by_project(self, info, id):
-        return PackagesByProject.objects.scope(get_scoped_user(info)).select_related('application', 'project').get(pk=id)
-
-    def resolve_all_policies(self, info, **kwargs):
-        return Policy.objects.prefetch_related('included_attributes', 'excluded_attributes').all()
-
-    def resolve_policy(self, info, id):
-        return Policy.objects.prefetch_related('included_attributes', 'excluded_attributes').get(pk=id)
-
-    def resolve_all_policy_groups(self, info, **kwargs):
         return (
-            PolicyGroup.objects.select_related('policy')
-            .prefetch_related('included_attributes', 'excluded_attributes', 'applications')
-            .all()
-        )
-
-    def resolve_policy_group(self, info, id):
-        return (
-            PolicyGroup.objects.select_related('policy')
-            .prefetch_related('included_attributes', 'excluded_attributes', 'applications')
+            PackagesByProject.objects.scope(get_authorized_user(info, 'app_catalog.view_packagesbyproject'))
+            .select_related('application', 'project')
             .get(pk=id)
         )
+
+    def resolve_all_policies(self, info, **kwargs):
+        user = get_authorized_user(info, 'app_catalog.view_policy')
+        qs = Policy.objects.prefetch_related('included_attributes', 'excluded_attributes')
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs
+
+    def resolve_policy(self, info, id):
+        user = get_authorized_user(info, 'app_catalog.view_policy')
+        qs = Policy.objects.prefetch_related('included_attributes', 'excluded_attributes')
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs.get(pk=id)
+
+    def resolve_all_policy_groups(self, info, **kwargs):
+        user = get_authorized_user(info, 'app_catalog.view_policygroup')
+        qs = PolicyGroup.objects.select_related('policy').prefetch_related(
+            'included_attributes', 'excluded_attributes', 'applications'
+        )
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs
+
+    def resolve_policy_group(self, info, id):
+        user = get_authorized_user(info, 'app_catalog.view_policygroup')
+        qs = PolicyGroup.objects.select_related('policy').prefetch_related(
+            'included_attributes', 'excluded_attributes', 'applications'
+        )
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs.get(pk=id)

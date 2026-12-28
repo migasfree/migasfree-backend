@@ -27,7 +27,7 @@ from migasfree.device.models import (
     Model,
     Type,
 )
-from migasfree.schema_auth import get_scoped_user
+from migasfree.schema_auth import get_authorized_user
 
 
 class CapabilityType(DjangoObjectType):
@@ -109,67 +109,85 @@ class Query:
     device_type = graphene.Field(DeviceTypeType, id=graphene.ID())
 
     def resolve_all_capabilities(self, info, **kwargs):
+        get_authorized_user(info, 'device.view_capability')
         return Capability.objects.all()
 
     def resolve_capability(self, info, id):
+        get_authorized_user(info, 'device.view_capability')
         return Capability.objects.get(pk=id)
 
     def resolve_all_connections(self, info, **kwargs):
+        get_authorized_user(info, 'device.view_connection')
         return Connection.objects.select_related('device_type').all()
 
     def resolve_connection(self, info, id):
+        get_authorized_user(info, 'device.view_connection')
         return Connection.objects.select_related('device_type').get(pk=id)
 
     def resolve_all_devices(self, info, **kwargs):
         return (
-            Device.objects.scope(get_scoped_user(info))
+            Device.objects.scope(get_authorized_user(info, 'device.view_device'))
             .select_related('connection', 'model', 'model__manufacturer')
             .prefetch_related('available_for_attributes')
         )
 
     def resolve_device(self, info, id):
         return (
-            Device.objects.scope(get_scoped_user(info))
+            Device.objects.scope(get_authorized_user(info, 'device.view_device'))
             .select_related('connection', 'model', 'model__manufacturer')
             .prefetch_related('available_for_attributes')
             .get(pk=id)
         )
 
     def resolve_all_drivers(self, info, **kwargs):
-        return Driver.objects.select_related('model', 'model__manufacturer', 'project', 'capability').all()
+        user = get_authorized_user(info, 'device.view_driver')
+        qs = Driver.objects.select_related('model', 'model__manufacturer', 'project', 'capability')
+        if not user.is_view_all():
+            qs = qs.filter(project__in=user.get_projects())
+        return qs
 
     def resolve_driver(self, info, id):
-        return Driver.objects.select_related('model', 'model__manufacturer', 'project', 'capability').get(pk=id)
+        user = get_authorized_user(info, 'device.view_driver')
+        qs = Driver.objects.select_related('model', 'model__manufacturer', 'project', 'capability')
+        if not user.is_view_all():
+            qs = qs.filter(project__in=user.get_projects())
+        return qs.get(pk=id)
 
     def resolve_all_logical_devices(self, info, **kwargs):
         return (
-            Logical.objects.scope(get_scoped_user(info))
+            Logical.objects.scope(get_authorized_user(info, 'device.view_logical'))
             .select_related('device', 'capability', 'device__model', 'device__connection')
             .prefetch_related('attributes')
         )
 
     def resolve_logical_device(self, info, id):
         return (
-            Logical.objects.scope(get_scoped_user(info))
+            Logical.objects.scope(get_authorized_user(info, 'device.view_logical'))
             .select_related('device', 'capability', 'device__model', 'device__connection')
             .prefetch_related('attributes')
             .get(pk=id)
         )
 
     def resolve_all_manufacturers(self, info, **kwargs):
+        get_authorized_user(info, 'device.view_manufacturer')
         return Manufacturer.objects.all()
 
     def resolve_manufacturer(self, info, id):
+        get_authorized_user(info, 'device.view_manufacturer')
         return Manufacturer.objects.get(pk=id)
 
     def resolve_all_device_models(self, info, **kwargs):
+        get_authorized_user(info, 'device.view_model')
         return Model.objects.select_related('manufacturer', 'device_type').prefetch_related('connections').all()
 
     def resolve_device_model(self, info, id):
+        get_authorized_user(info, 'device.view_model')
         return Model.objects.select_related('manufacturer', 'device_type').prefetch_related('connections').get(pk=id)
 
     def resolve_all_device_types(self, info, **kwargs):
+        get_authorized_user(info, 'device.view_type')
         return Type.objects.all()
 
     def resolve_device_type(self, info, id):
+        get_authorized_user(info, 'device.view_type')
         return Type.objects.get(pk=id)
