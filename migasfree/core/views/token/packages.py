@@ -16,6 +16,7 @@
 
 import os
 
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
@@ -113,11 +114,19 @@ class PackageViewSet(
 
         if not data['name']:
             package_path = save_tempfile(data['files'][0])
-            response = tasks.package_metadata.apply_async(
-                kwargs={'pms_name': store.project.pms, 'package': package_path},
-                queue=f'pms-{store.project.pms}',
-            ).get()
-            os.remove(package_path)
+            try:
+                response = tasks.package_metadata.apply_async(
+                    kwargs={'pms_name': store.project.pms, 'package': package_path},
+                    queue=f'pms-{store.project.pms}',
+                ).get(timeout=15)
+            except (TimeoutError, CeleryTimeoutError):
+                return Response(
+                    {'detail': gettext('Package inspection timed out')},
+                    status=status.HTTP_504_GATEWAY_TIMEOUT,
+                )
+            finally:
+                if os.path.exists(package_path):
+                    os.remove(package_path)
             if response['name']:
                 data['name'] = response['name']
                 data['version'] = response['version']
@@ -174,13 +183,19 @@ class PackageViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        response = tasks.package_info.apply_async(
-            kwargs={
-                'pms_name': obj.project.pms,
-                'package': Package.path(obj.project.slug, obj.store.slug, obj.fullname),
-            },
-            queue=f'pms-{obj.project.pms}',
-        ).get()
+        try:
+            response = tasks.package_info.apply_async(
+                kwargs={
+                    'pms_name': obj.project.pms,
+                    'package': Package.path(obj.project.slug, obj.store.slug, obj.fullname),
+                },
+                queue=f'pms-{obj.project.pms}',
+            ).get(timeout=15)
+        except (TimeoutError, CeleryTimeoutError):
+            return Response(
+                {'detail': gettext('Package inspection timed out')},
+                status=status.HTTP_504_GATEWAY_TIMEOUT,
+            )
 
         return Response({'data': response}, status=status.HTTP_200_OK)
 
@@ -244,11 +259,16 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
             name, version, architecture = Package.normalized_name(safe_fullname)
             if not name:
                 package_path = save_tempfile(file_)
-                response = tasks.package_metadata.apply_async(
-                    kwargs={'pms_name': project.pms, 'package': package_path},
-                    queue=f'pms-{project.pms}',
-                ).get()
-                os.remove(package_path)
+                try:
+                    response = tasks.package_metadata.apply_async(
+                        kwargs={'pms_name': project.pms, 'package': package_path},
+                        queue=f'pms-{project.pms}',
+                    ).get(timeout=15)
+                except (TimeoutError, CeleryTimeoutError):
+                    return {'error': gettext('Package inspection timed out')}
+                finally:
+                    if os.path.exists(package_path):
+                        os.remove(package_path)
                 if response['name']:
                     name = response['name']
                     version = response['version']

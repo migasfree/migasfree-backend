@@ -164,6 +164,13 @@ class TestWptTarSafety(TestCase):
             with self.assertRaises(ValueError):
                 Wpt().package_metadata(archive)
 
+    def test_read_member_text_enforces_size_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = os.path.join(tmp, 'big.tar.gz')
+            self._build_tar(archive, b'A' * 1024)
+            with tarfile.open(archive, 'r:gz') as tar, self.assertRaises(ValueError):
+                Wpt._read_member_text(tar, 'pms/metadata.json', max_bytes=100)
+
 
 class TestApiV4PackageTraversal(TestCase):
     def setUp(self):

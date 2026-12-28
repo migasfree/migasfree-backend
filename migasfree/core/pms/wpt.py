@@ -104,7 +104,7 @@ class Wpt(Pms):
         return 0, repository_info, ''
 
     @staticmethod
-    def _read_member_text(tar, member_name):
+    def _read_member_text(tar, member_name, max_bytes=5 * 1024 * 1024):
         try:
             member = tar.getmember(member_name)
         except KeyError:
@@ -117,7 +117,11 @@ class Wpt(Pms):
         if extracted is None:
             return None
 
-        return extracted.read().decode('utf-8', errors='replace')
+        data = extracted.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError(f'Tar member exceeds maximum allowed size: {member_name}')
+
+        return data.decode('utf-8', errors='replace')
 
     def package_info(self, package):
         """

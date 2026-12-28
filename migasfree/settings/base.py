@@ -21,7 +21,7 @@ import django
 from corsheaders.defaults import default_headers
 
 from .. import __contact__
-from .migasfree import BASE_DIR, MIGASFREE_TMP_DIR
+from .migasfree import BASE_DIR, MIGASFREE_NUM_PROXIES, MIGASFREE_TMP_DIR
 
 if django.VERSION < (5, 2, 0, 'final'):
     sys.stderr.write('Migasfree requires Django 5.2.0 at least. Please, update it.\n')
@@ -143,6 +143,7 @@ REST_FRAMEWORK = {
         'user': '1000/minute',
         'project_keys': '120/minute',
     },
+    'NUM_PROXIES': MIGASFREE_NUM_PROXIES,
 }
 
 SPECTACULAR_SETTINGS = {

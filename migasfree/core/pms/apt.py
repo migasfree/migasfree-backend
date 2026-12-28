@@ -16,6 +16,7 @@
 
 import gzip
 import hashlib
+import io
 import os
 import re
 import subprocess
@@ -229,11 +230,12 @@ class Apt(Pms):
         string package_info(string package)
         """
 
-        def get_changelog(pkg_path, pkg_name):
+        def get_changelog(pkg_path, pkg_name, max_bytes=5 * 1024 * 1024):
             for path_in_tar in [
                 f'./usr/share/doc/{pkg_name}/changelog.Debian.gz',
                 f'./usr/share/doc/{pkg_name}/changelog.gz',
             ]:
+                p1 = None
                 try:
                     p1 = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', pkg_path], stdout=subprocess.PIPE)
                     p2 = subprocess.Popen(
@@ -243,11 +245,22 @@ class Apt(Pms):
                         stderr=subprocess.DEVNULL,
                     )
                     p1.stdout.close()
-                    out_bytes, _ = p2.communicate()
+                    out_bytes, _ = p2.communicate(timeout=15)
                     if p2.returncode == 0 and out_bytes:
-                        return gzip.decompress(out_bytes).decode('utf-8', errors='replace')
+                        with gzip.GzipFile(fileobj=io.BytesIO(out_bytes)) as gz:
+                            data = gz.read(max_bytes + 1)
+                        if len(data) > max_bytes:
+                            return '[Changelog exceeds maximum allowed size]'
+                        return data.decode('utf-8', errors='replace')
                 except Exception:
                     pass
+                finally:
+                    if p1 is not None:
+                        try:
+                            p1.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            p1.kill()
+                            p1.wait()
             return '[Changelog not found or empty]'
 
         ret1, out_info, err_info = execute(['dpkg-deb', '--info', package], shell=False)
