@@ -85,10 +85,15 @@ class UserProfileWriteSerializer(serializers.ModelSerializer):
                 if field in attrs:
                     raise serializers.ValidationError({field: _('Only superusers can modify this field.')})
 
-            if self.instance is not None:
+            if self.instance is None:
+                for field in ('domain_preference', 'scope_preference'):
+                    if attrs.get(field) is not None:
+                        raise serializers.ValidationError({field: _('Only superusers can modify this field.')})
+            else:
                 new_domain = attrs.get('domain_preference', self.instance.domain_preference)
                 new_scope = attrs.get('scope_preference', self.instance.scope_preference)
                 has_domains = self.instance.domains.exists()
+                had_scope = self.instance.scope_preference_id is not None
 
                 if (
                     'domain_preference' in attrs
@@ -115,6 +120,11 @@ class UserProfileWriteSerializer(serializers.ModelSerializer):
                 if has_domains and new_domain is None and new_scope is None:
                     raise serializers.ValidationError(
                         {'domain_preference': _('Users assigned to domains must keep a domain or scope preference.')}
+                    )
+
+                if not has_domains and had_scope and new_domain is None and new_scope is None:
+                    raise serializers.ValidationError(
+                        {'scope_preference': _('Users restricted by a scope preference cannot clear it.')}
                     )
 
         return super().validate(attrs)

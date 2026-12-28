@@ -247,6 +247,35 @@ class TestUserProfileSecurity(APITestCase):
         self.assertEqual(created.user_id, self.other.pk)
         self.assertEqual(created.domain_id, d1.pk)
 
+    def test_non_superuser_cannot_clear_sole_scope_preference_or_set_on_create(self):
+        scoped_user = UserProfile.objects.create(
+            username='r3_scoped_only', email='r3so@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        dom = Domain.objects.create(name='R3-H02-Dom')
+        scope = Scope.objects.create(name='R3-H02-Scope', user=scoped_user, domain=None)
+        scoped_user.scope_preference = scope
+        scoped_user.save()
+        scoped_user.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+
+        self.client.force_authenticate(user=scoped_user)
+        resp_clear = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': scoped_user.pk}),
+            {'scope_preference': None},
+            format='json',
+        )
+        self.assertEqual(resp_clear.status_code, status.HTTP_400_BAD_REQUEST)
+        scoped_user.refresh_from_db()
+        self.assertEqual(scoped_user.scope_preference_id, scope.pk)
+
+        req = RequestFactory().post('/api/v1/token/user-profiles/')
+        req.user = scoped_user
+        s_create_dom = UserProfileWriteSerializer(
+            data={'username': 'r3_new_u', 'email': 'n@example.com', 'domain_preference': dom.pk},
+            context={'request': req},
+        )
+        self.assertFalse(s_create_dom.is_valid())
+        self.assertIn('domain_preference', s_create_dom.errors)
+
     def test_non_superuser_cannot_reset_other_non_superuser_password_and_superuser_rotates_token(self):
         victim = UserProfile.objects.create(
             username='r2_victim', email='victim@example.com', password='StrongPassword!99', is_superuser=False
