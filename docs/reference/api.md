@@ -159,7 +159,17 @@ GET  /api/v1/token/computers/{id}/remote-access/         # Check agent availabil
 POST /api/v1/token/computers/{id}/remote-access/ticket/  # Issue single-use ticket (TTL 30s) for ssh/vnc/exec
 ```
 
-Connect to `wss://<host>/ws/tunnel/computers/{id}/?ticket=<ticket>&service=<ssh|vnc|exec>` (optional `&user=<name>`). Requires an active user with `client.view_computer` (or `is_superuser`) and access to the computer's scope. Legacy `?token=` authentication is rejected.
+Connect to `wss://<host>/ws/tunnel/computers/{id}/?ticket=<ticket>&service=<ssh|vnc|exec>` (optional `&user=<name>`). Legacy `?token=` authentication is rejected.
+
+**Authorization & Auditing:**
+
+- Issuing a ticket (`POST .../remote-access/ticket/`) and opening the WebSocket (`TunnelConsumer`) both require an active user who has access to the computer's scope **and** is either `is_superuser` or (`is_staff=True` with the `client.remote_access_computer` permission).
+- `client.view_computer` alone (e.g., the `Reader` group) and non-staff accounts (e.g., `migasfree-play`) are rejected with HTTP `403` on ticket issuance and WebSocket close code `4003` if revalidated on connect.
+- In default fixtures (`configure_default_users()`), `client.remote_access_computer` is granted to the **`Domain Admin`** group.
+- Every issued ticket is audit-logged at `INFO` level on the `migasfree` logger with `user_id`, `computer_id`, `service`, and `client_ip`.
+
+> [!IMPORTANT]
+> **Upgrading existing installations:** Apply migration `client.0006_alter_computer_options` (`python manage.py migrate client`) to register the `client.remote_access_computer` permission in `auth_permission`. Then either re-run `configure_default_users()` or manually grant `client.remote_access_computer` to `Domain Admin` (and any custom support group that should keep remote access).
 
 ### Devices & Peripherals
 
