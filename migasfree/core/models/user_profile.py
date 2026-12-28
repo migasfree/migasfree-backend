@@ -15,6 +15,7 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 from django.conf import settings
+from django.contrib.auth.hashers import identify_hasher
 from django.contrib.auth.models import (
     Group,
     UserManager,
@@ -64,12 +65,8 @@ class UserProfile(UserSystem, MigasLink):
         return not self.domain_preference and not self.scope_preference
 
     def get_computers(self):
-        cursor = connection.cursor()
-        ctx = {
-            'domain': self.domain_preference_id,
-            'scope': self.scope_preference_id,
-            'status': "('assigned', 'reserved', 'unknown')",
-        }
+        status_tuple = ('assigned', 'reserved', 'unknown')
+        params = []
 
         if self.domain_preference:
             sql_domain = """
@@ -80,18 +77,19 @@ class UserProfile(UserSystem, MigasLink):
     WHERE attribute_id IN (
         SELECT attribute_id
         FROM core_domain_included_attributes
-        WHERE domain_id={domain}
-    ) AND client_computer.status in {status}
+        WHERE domain_id=%s
+    ) AND client_computer.status IN %s
     EXCEPT
     SELECT DISTINCT computer_id
     FROM client_computer_sync_attributes
     WHERE attribute_id IN (
         SELECT attribute_id
         FROM core_domain_excluded_attributes
-        WHERE domain_id={domain}
+        WHERE domain_id=%s
     )
 )
-""".format(**ctx)
+"""
+            params.extend([self.domain_preference_id, status_tuple, self.domain_preference_id])
         else:
             sql_domain = ''
 
@@ -104,92 +102,80 @@ class UserProfile(UserSystem, MigasLink):
     WHERE attribute_id IN (
         SELECT attribute_id
         FROM core_scope_included_attributes
-        WHERE scope_id={scope}
-    ) AND client_computer.status in {status}
+        WHERE scope_id=%s
+    ) AND client_computer.status IN %s
     EXCEPT
     SELECT DISTINCT computer_id
     FROM client_computer_sync_attributes
     WHERE attribute_id IN (
         SELECT attribute_id
         FROM core_scope_excluded_attributes
-        WHERE scope_id={scope}
+        WHERE scope_id=%s
     )
 )
-""".format(**ctx)
+"""
+            params.extend([self.scope_preference_id, status_tuple, self.scope_preference_id])
         else:
             sql_scope = ''
 
         if not sql_domain and not sql_scope:
             return []
 
-        sql = """
-SELECT ARRAY(
-{sql_domain}
-{operator}
-{sql_scope}
-)
-""".format(
-            sql_domain=sql_domain,
-            sql_scope=sql_scope,
-            operator=' INTERSECT' if (self.domain_preference and self.scope_preference) else '',
-        )
+        operator = ' INTERSECT' if (self.domain_preference and self.scope_preference) else ''
+        sql = f'SELECT ARRAY(\n{sql_domain}\n{operator}\n{sql_scope}\n)'
 
-        cursor.execute(sql)
-        computers = cursor.fetchall()[0][0]
-        cursor.close()
-
-        return computers
+        with connection.cursor() as cursor:
+            cursor.execute(sql, params)
+            return cursor.fetchall()[0][0]
 
     def get_attributes(self):
         attributes = []
         computers = self.get_computers()
         if computers:
-            cursor = connection.cursor()
-            cursor.execute(
-                """
-                SELECT ARRAY(
-                    SELECT DISTINCT attribute_id
-                    FROM client_computer_sync_attributes
-                    WHERE computer_id IN %s
-                ) AS attributes"""
-                % ('(' + ','.join(str(e) for e in computers) + ')')
-            )
-            attributes = cursor.fetchall()[0][0]
-            cursor.close()
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT ARRAY(
+                        SELECT DISTINCT attribute_id
+                        FROM client_computer_sync_attributes
+                        WHERE computer_id IN %s
+                    ) AS attributes""",
+                    [tuple(computers)],
+                )
+                attributes = cursor.fetchall()[0][0]
 
         return attributes
 
     def get_domain_tags(self):
         tags = []
         if self.domain_preference:
-            cursor = connection.cursor()
-            cursor.execute(
-                f"""SELECT ARRAY(
-                    SELECT serverattribute_id
-                    FROM core_domain_tags
-                    WHERE domain_id={self.domain_preference.id}
-                ) AS attributes """
-            )
-            tags = cursor.fetchall()[0][0]
-            cursor.close()
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT ARRAY(
+                        SELECT serverattribute_id
+                        FROM core_domain_tags
+                        WHERE domain_id=%s
+                    ) AS attributes""",
+                    [self.domain_preference.id],
+                )
+                tags = cursor.fetchall()[0][0]
 
         return tags
 
     def get_projects(self):
         projects = []
-        cursor = connection.cursor()
         computers = self.get_computers()
         if computers:
-            cursor.execute(
-                """SELECT ARRAY(
-                    SELECT DISTINCT project_id
-                    FROM client_computer
-                    WHERE id IN %s
-                ) AS projects"""
-                % ('(' + ','.join(str(e) for e in computers) + ')')
-            )
-            projects = cursor.fetchall()[0][0]
-            cursor.close()
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT ARRAY(
+                        SELECT DISTINCT project_id
+                        FROM client_computer
+                        WHERE id IN %s
+                    ) AS projects""",
+                    [tuple(computers)],
+                )
+                projects = cursor.fetchall()[0][0]
 
         return projects
 
@@ -238,7 +224,9 @@ SELECT ARRAY(
         self.save()
 
     def save(self, *args, **kwargs):
-        if not (self.password.startswith('sha1$') or self.password.startswith('pbkdf2')):
+        try:
+            identify_hasher(self.password)
+        except (ValueError, TypeError):
             super().set_password(self.password)
 
         super().save(*args, **kwargs)

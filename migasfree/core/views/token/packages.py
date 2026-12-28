@@ -16,6 +16,7 @@
 
 import os
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext
@@ -30,13 +31,14 @@ from ....utils import save_tempfile
 from ...filters import PackageFilter, PackageSetFilter
 from ...models import Package, PackageSet, Project, Store
 from ...permissions import StrictDjangoModelPermissions
-from ...pms import tasks
+from ...pms import get_available_mimetypes, tasks
 from ...serializers import (
     PackageSerializer,
     PackageSetSerializer,
     PackageSetWriteSerializer,
 )
 from ...services.package_set_copy import PackageSetCopyService
+from ...validators import MimetypeValidator
 from .base import ExportViewSet, MigasViewSet
 
 
@@ -95,6 +97,12 @@ class PackageViewSet(
             data['name'], data['version'], data['architecture'] = Package.normalized_name(data['fullname'])
 
         store = get_object_or_404(Store.objects.scope(request.user.userprofile), pk=data['store'][0])
+
+        if 'files' in data and len(data['files']) > 0:
+            try:
+                MimetypeValidator(get_available_mimetypes())(data['files'][0])
+            except ValidationError as exc:
+                return Response({'detail': exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
         if not data['name']:
             package_path = save_tempfile(data['files'][0])
@@ -216,6 +224,11 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
     def _upload_packages(self, project, store, files):
         new_pkgs = []
         for file_ in files:
+            try:
+                MimetypeValidator(get_available_mimetypes())(file_)
+            except ValidationError as exc:
+                return {'error': exc.messages[0] if exc.messages else gettext('Invalid file type')}
+
             name, version, architecture = Package.normalized_name(file_.name)
             if not name:
                 package_path = save_tempfile(file_)
