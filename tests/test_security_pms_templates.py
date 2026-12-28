@@ -1,10 +1,12 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from migasfree.core.models import Deployment
 from migasfree.core.pms.apt import Apt
 from migasfree.core.pms.pacman import Pacman
+from migasfree.core.pms.wpt import Wpt
 from migasfree.core.pms.yum import Yum
 
 
@@ -98,3 +100,28 @@ class TestPacmanHardening:
             deploy = _make_deploy(**{field: value})
             with pytest.raises(ValueError):
                 pacman.source_template(deploy)
+
+    def test_create_repository_uses_option_terminator(self, tmp_path):
+        pacman = Pacman()
+        comp_dir = tmp_path / pacman.components
+        comp_dir.mkdir(parents=True, exist_ok=True)
+        (comp_dir / '-evil-1.0.pkg.tar.zst').write_bytes(b'x')
+        with patch('migasfree.core.pms.pacman.execute', return_value=(0, '', '')) as mock_exec:
+            pacman.create_repository(str(tmp_path), 'x86_64')
+        cmd = mock_exec.call_args.args[0]
+        assert '--' in cmd
+        assert cmd.index('--') < cmd.index('-evil-1.0.pkg.tar.zst')
+
+
+class TestWptHardening:
+    def test_source_template_rejects_control_chars(self):
+        wpt = Wpt()
+        for field, value in (
+            ('project_slug', 'proj\ninjected'),
+            ('slug', 'dep\rinjected'),
+            ('suite', 'stable\x00evil'),
+            ('components', 'main\nevil'),
+        ):
+            deploy = _make_deploy(**{field: value})
+            with pytest.raises(ValueError, match='control character'):
+                wpt.source_template(deploy)

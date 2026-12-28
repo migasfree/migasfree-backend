@@ -215,19 +215,19 @@ class Wpt(Pms):
         if deploy.source == Deployment.SOURCE_INTERNAL:
             return '{{protocol}}://{{server}}{media_url}{project}/{trailing_path}/{name} {components}\n'.format(
                 media_url=self.media_url,
-                project=deploy.project.slug,
+                project=self._validate_template_value(deploy.project.slug, 'project'),
                 trailing_path=get_setting('MIGASFREE_REPOSITORY_TRAILING_PATH'),
-                name=deploy.slug,
-                components=self.components,
+                name=self._validate_template_value(deploy.slug, 'name'),
+                components=self._validate_template_value(self.components, 'components'),
             )
 
         if deploy.source == Deployment.SOURCE_EXTERNAL:
             return '{{protocol}}://{{server}}/src/{project}/{trailing_path}/{name} {suite} {components}\n'.format(
-                project=deploy.project.slug,
+                project=self._validate_template_value(deploy.project.slug, 'project'),
                 trailing_path=get_setting('MIGASFREE_EXTERNAL_TRAILING_PATH'),
-                name=deploy.slug,
-                suite=deploy.suite,
-                components=deploy.components,
+                name=self._validate_template_value(deploy.slug, 'name'),
+                suite=self._validate_template_value(deploy.suite, 'suite'),
+                components=self._validate_template_value(deploy.components, 'components'),
             )
 
         return ''

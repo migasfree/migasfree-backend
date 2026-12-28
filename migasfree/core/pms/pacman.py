@@ -64,7 +64,7 @@ class Pacman(Pms):
         env = python_os.environ.copy()
         env['GNUPGHOME'] = os.path.join(self.keys_path, '.gnupg')
 
-        cmd = ['repo-add', '--sign', '--key', 'migasfree-repository', f'./{db_name}.db.tar.gz', *files]
+        cmd = ['repo-add', '--sign', '--key', 'migasfree-repository', f'./{db_name}.db.tar.gz', '--', *files]
 
         return execute(cmd, shell=False, cwd=component_dir, env=env)
 
