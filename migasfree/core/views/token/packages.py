@@ -42,6 +42,8 @@ from ...services.package_set_copy import PackageSetCopyService
 from ...validators import MimetypeValidator
 from .base import ExportViewSet, MigasViewSet
 
+PMS_TASK_TIMEOUT_SECONDS = 15
+
 
 @extend_schema(tags=['packages'])
 @extend_schema(
@@ -118,7 +120,7 @@ class PackageViewSet(
                 response = tasks.package_metadata.apply_async(
                     kwargs={'pms_name': store.project.pms, 'package': package_path},
                     queue=f'pms-{store.project.pms}',
-                ).get(timeout=15)
+                ).get(timeout=PMS_TASK_TIMEOUT_SECONDS)
             except (TimeoutError, CeleryTimeoutError):
                 return Response(
                     {'detail': gettext('Package inspection timed out')},
@@ -190,7 +192,7 @@ class PackageViewSet(
                     'package': Package.path(obj.project.slug, obj.store.slug, obj.fullname),
                 },
                 queue=f'pms-{obj.project.pms}',
-            ).get(timeout=15)
+            ).get(timeout=PMS_TASK_TIMEOUT_SECONDS)
         except (TimeoutError, CeleryTimeoutError):
             return Response(
                 {'detail': gettext('Package inspection timed out')},
@@ -263,7 +265,7 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
                     response = tasks.package_metadata.apply_async(
                         kwargs={'pms_name': project.pms, 'package': package_path},
                         queue=f'pms-{project.pms}',
-                    ).get(timeout=15)
+                    ).get(timeout=PMS_TASK_TIMEOUT_SECONDS)
                 except (TimeoutError, CeleryTimeoutError):
                     return {'error': gettext('Package inspection timed out')}
                 finally:

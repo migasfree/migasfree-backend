@@ -25,6 +25,10 @@ from datetime import UTC, datetime
 from ...utils import execute, get_setting
 from .pms import Pms
 
+MAX_CHANGELOG_BYTES = 5 * 1024 * 1024
+CHANGELOG_CMD_TIMEOUT_SECONDS = 15
+CHANGELOG_WAIT_TIMEOUT_SECONDS = 5
+
 
 class Apt(Pms):
     """
@@ -230,7 +234,7 @@ class Apt(Pms):
         string package_info(string package)
         """
 
-        def get_changelog(pkg_path, pkg_name, max_bytes=5 * 1024 * 1024):
+        def get_changelog(pkg_path, pkg_name, max_bytes=MAX_CHANGELOG_BYTES):
             for path_in_tar in [
                 f'./usr/share/doc/{pkg_name}/changelog.Debian.gz',
                 f'./usr/share/doc/{pkg_name}/changelog.gz',
@@ -245,7 +249,7 @@ class Apt(Pms):
                         stderr=subprocess.DEVNULL,
                     )
                     p1.stdout.close()
-                    out_bytes, _ = p2.communicate(timeout=15)
+                    out_bytes, _ = p2.communicate(timeout=CHANGELOG_CMD_TIMEOUT_SECONDS)
                     if p2.returncode == 0 and out_bytes:
                         with gzip.GzipFile(fileobj=io.BytesIO(out_bytes)) as gz:
                             data = gz.read(max_bytes + 1)
@@ -257,7 +261,7 @@ class Apt(Pms):
                 finally:
                     if p1 is not None:
                         try:
-                            p1.wait(timeout=5)
+                            p1.wait(timeout=CHANGELOG_WAIT_TIMEOUT_SECONDS)
                         except subprocess.TimeoutExpired:
                             p1.kill()
                             p1.wait()

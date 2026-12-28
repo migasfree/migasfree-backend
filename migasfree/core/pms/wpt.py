@@ -22,6 +22,8 @@ import tarfile
 from ...utils import get_setting
 from .pms import Pms
 
+MAX_TAR_MEMBER_BYTES = 5 * 1024 * 1024
+
 
 class Wpt(Pms):
     """
@@ -104,7 +106,7 @@ class Wpt(Pms):
         return 0, repository_info, ''
 
     @staticmethod
-    def _read_member_text(tar, member_name, max_bytes=5 * 1024 * 1024):
+    def _read_member_text(tar, member_name, max_bytes=MAX_TAR_MEMBER_BYTES):
         try:
             member = tar.getmember(member_name)
         except KeyError:
