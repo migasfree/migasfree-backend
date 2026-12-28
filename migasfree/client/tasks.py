@@ -24,6 +24,13 @@ from django.utils import timezone
 from ..core.models import Package
 from .models import Computer
 
+SQL_BATCH_SIZE = 1000
+
+
+def _batched(items, batch_size=SQL_BATCH_SIZE):
+    for i in range(0, len(items), batch_size):
+        yield items[i : i + batch_size]
+
 
 @shared_task(time_limit=600, soft_time_limit=540)
 def update_software_inventory(computer_id, inventory):
@@ -55,16 +62,17 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
         if not pkgs:
             return
 
-        # GENERATE PLACEHOLDERS AND PARAMS
-        # pkgs is list of (name, version, architecture, fullname)
-        # VALUES (%s, %s, %s, %s), (%s, %s, %s, %s), ...
-        placeholders = ','.join(['(%s, %s, %s, %s)'] * len(pkgs))
-        params = [item for sublist in pkgs for item in sublist]
+        # Pass parallel arrays via unnest() to stay well below PostgreSQL's 65,535 bind-parameter limit
+        names = [p[0] for p in pkgs]
+        versions = [p[1] for p in pkgs]
+        architectures = [p[2] for p in pkgs]
+        fullnames = [p[3] for p in pkgs]
 
         # UPDATE UNINSTALL M2M
-        sql = f"""
+        sql = """
         SELECT P.package_id
-        FROM (VALUES {placeholders}) tmp(name, version, architecture, fullname)
+        FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])
+            AS tmp(name, version, architecture, fullname)
         RIGHT JOIN (
             SELECT core_package.id as package_id, core_package.name,
                 core_package.version, core_package.architecture, core_package.fullname
@@ -75,24 +83,25 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
         ) AS P ON tmp.name=P.name AND tmp.version=P.version AND tmp.architecture=P.architecture
         WHERE tmp.name IS NULL;
         """
-        cursor.execute(sql, [*params, computer_id, project_id])
+        cursor.execute(sql, [names, versions, architectures, fullnames, computer_id, project_id])
         to_remove = [x[0] for x in cursor.fetchall()]
 
         if to_remove:
-            # Secure this IN clause too
-            placeholders_remove = ','.join(['%s'] * len(to_remove))
-            sql = f"""
-            UPDATE client_packagehistory SET uninstall_date=%s
-            WHERE client_packagehistory.package_id IN ({placeholders_remove})
-                AND uninstall_date IS NULL
-                AND computer_id=%s;
-            """
-            cursor.execute(sql, [str(now), *to_remove, computer_id])
+            for batch in _batched(to_remove):
+                placeholders_remove = ','.join(['%s'] * len(batch))
+                sql = f"""
+                UPDATE client_packagehistory SET uninstall_date=%s
+                WHERE client_packagehistory.package_id IN ({placeholders_remove})
+                    AND uninstall_date IS NULL
+                    AND computer_id=%s;
+                """
+                cursor.execute(sql, [str(now), *batch, computer_id])
 
         # INSERT PKG
-        sql = f"""
+        sql = """
         SELECT tmp.name, tmp.version, tmp.architecture, tmp.fullname
-        FROM (VALUES {placeholders}) tmp(name, version, architecture, fullname)
+        FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])
+            AS tmp(name, version, architecture, fullname)
         LEFT JOIN (
             SELECT core_package.name, core_package.version,
                 core_package.architecture, core_package.fullname
@@ -102,7 +111,7 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
             AND tmp.architecture=P.architecture AND tmp.fullname=P.fullname
         WHERE P.name IS NULL;
         """
-        cursor.execute(sql, [*params, project_id])
+        cursor.execute(sql, [names, versions, architectures, fullnames, project_id])
         to_add = [
             (
                 x[0],  # name
@@ -115,22 +124,21 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
         ]
 
         if to_add:
-            # Use executemany or bulk_create via ORM would be better, but sticking to SQL structure for now.
-            # Constructing VALUES for INSERT
-            placeholders_insert = ','.join(['(%s, %s, %s, %s, %s)'] * len(to_add))
-            params_insert = [item for sublist in to_add for item in sublist]
+            for batch in _batched(to_add):
+                placeholders_insert = ','.join(['(%s, %s, %s, %s, %s)'] * len(batch))
+                params_insert = [item for sublist in batch for item in sublist]
 
-            sql = f"""
-            INSERT INTO core_package(name, version, architecture, fullname, project_id)
-            VALUES {placeholders_insert};
-            """
-            cursor.execute(sql, params_insert)
+                sql = f"""
+                INSERT INTO core_package(name, version, architecture, fullname, project_id)
+                VALUES {placeholders_insert};
+                """
+                cursor.execute(sql, params_insert)
 
         # INSERT M2M
-        # Need placeholders for the VALUES inside the subquery
-        sql = f"""
+        sql = """
         SELECT P.id
-        FROM (VALUES {placeholders}) tmp(name, version, architecture, fullname)
+        FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])
+            AS tmp(name, version, architecture, fullname)
         RIGHT JOIN (
             SELECT core_package.id AS id, core_package.name, core_package.version, core_package.architecture
             FROM core_package
@@ -143,15 +151,16 @@ def update_software_inventory_raw(pkgs, computer_id, project_id):
         ) AS P ON tmp.name=P.name AND tmp.version=P.version AND tmp.architecture=P.architecture
         WHERE tmp.name IS NOT NULL;
         """
-        cursor.execute(sql, [*params, computer_id, project_id])
+        cursor.execute(sql, [names, versions, architectures, fullnames, computer_id, project_id])
         to_m2m_history = [(computer_id, x[0], str(now)) for x in cursor.fetchall()]
 
         if to_m2m_history:
-            placeholders_m2m = ','.join(['(%s, %s, %s)'] * len(to_m2m_history))
-            params_m2m = [item for sublist in to_m2m_history for item in sublist]
+            for batch in _batched(to_m2m_history):
+                placeholders_m2m = ','.join(['(%s, %s, %s)'] * len(batch))
+                params_m2m = [item for sublist in batch for item in sublist]
 
-            sql = f"""
-            INSERT INTO client_packagehistory(computer_id, package_id, install_date)
-            VALUES {placeholders_m2m};
-            """
-            cursor.execute(sql, params_m2m)
+                sql = f"""
+                INSERT INTO client_packagehistory(computer_id, package_id, install_date)
+                VALUES {placeholders_m2m};
+                """
+                cursor.execute(sql, params_m2m)
