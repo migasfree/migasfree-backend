@@ -15,11 +15,11 @@ class TestGetClientIp:
 
         assert get_client_ip(self.request) == '192.168.0.1'
 
-    # Returns the first IP address from the 'HTTP_X_FORWARDED_FOR' key in the request's META dictionary if it exists.
-    def test_returns_first_ip_from_x_forwarded_for(self):
+    # Returns the rightmost IP address from 'HTTP_X_FORWARDED_FOR' with default MIGASFREE_NUM_PROXIES=1.
+    def test_returns_rightmost_ip_from_x_forwarded_for(self):
         self.request.META = {'HTTP_X_FORWARDED_FOR': '192.168.0.1, 10.0.0.1'}
 
-        assert get_client_ip(self.request) == '192.168.0.1'
+        assert get_client_ip(self.request) == '10.0.0.1'
 
     # Returns the correct IP address for a regular HTTP request.
     def test_returns_correct_ip_for_http_request(self):

@@ -34,7 +34,7 @@ logger = logging.getLogger('migasfree')
 
 def is_safe_url(url):
     """
-    Validates that a URL is safe to access (no internal IPs).
+    Validates that a URL is safe to access (no internal/reserved IPv4 or IPv6 addresses).
     Returns True if safe, False otherwise.
     """
     try:
@@ -47,16 +47,29 @@ def is_safe_url(url):
             return False
 
         try:
-            ip = socket.gethostbyname(hostname)
+            addr_info = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
         except OSError:
             return False  # Failed to resolve
 
-        ip_addr = ipaddress.ip_address(ip)
-        if ip_addr.is_loopback or ip_addr.is_private or ip_addr.is_link_local:
+        if not addr_info:
             return False
 
-        # Extra safety: Check against 0.0.0.0 as well
-        return str(ip_addr) != '0.0.0.0'
+        for entry in addr_info:
+            ip_str = entry[4][0]
+            ip_addr = ipaddress.ip_address(ip_str)
+            candidates = (ip_addr, ip_addr.ipv4_mapped) if getattr(ip_addr, 'ipv4_mapped', None) else (ip_addr,)
+            for candidate in candidates:
+                if (
+                    candidate.is_loopback
+                    or candidate.is_private
+                    or candidate.is_link_local
+                    or candidate.is_multicast
+                    or candidate.is_reserved
+                    or candidate.is_unspecified
+                ):
+                    return False
+
+        return True
 
     except Exception:
         return False
@@ -175,14 +188,23 @@ def get_client_ip(request):
     if not hasattr(request, 'META') or not isinstance(request.META, dict):
         return None
 
-    # http://stackoverflow.com/questions/4581789/how-do-i-get-user-ip-address-in-django
-    ip = request.META.get('REMOTE_ADDR')
+    remote_addr = request.META.get('REMOTE_ADDR')
+    num_proxies = get_setting('MIGASFREE_NUM_PROXIES')
+    if num_proxies is None:
+        num_proxies = 1
 
     x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0].strip()
+    if num_proxies > 0 and x_forwarded_for:
+        parts = [p.strip() for p in x_forwarded_for.split(',') if p.strip()]
+        if len(parts) >= num_proxies:
+            candidate = parts[-num_proxies]
+            try:
+                ipaddress.ip_address(candidate)
+                return candidate
+            except ValueError:
+                pass
 
-    return ip
+    return remote_addr
 
 
 def get_proxied_ip_address(request):

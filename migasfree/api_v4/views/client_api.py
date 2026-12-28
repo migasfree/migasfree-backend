@@ -41,16 +41,22 @@ logger = logging.getLogger('migasfree')
 
 def is_register_rate_limited(ip, command):
     """
-    Check if IP has exceeded rate limit for registration commands.
+    Check if IP has exceeded rate limit for registration commands (atomic).
 
     Returns True if rate limited, False otherwise.
     """
     key = f'api_v4_register_{ip}_{command}'
-    attempts = cache.get(key, 0)
-    if attempts >= settings.API_V4_REGISTER_RATE_LIMIT_MAX:
-        return True
-    cache.set(key, attempts + 1, settings.API_V4_REGISTER_RATE_LIMIT_WINDOW)
-    return False
+    added = cache.add(key, 1, settings.API_V4_REGISTER_RATE_LIMIT_WINDOW)
+    if added:
+        return False
+
+    try:
+        attempts = cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, settings.API_V4_REGISTER_RATE_LIMIT_WINDOW)
+        return False
+
+    return attempts > settings.API_V4_REGISTER_RATE_LIMIT_MAX
 
 
 # USING USERNAME AND PASSWORD ONLY (WITHOUT KEYS PAIR)
@@ -144,18 +150,6 @@ def api_v4(request):
     command, uuid, name = get_msg_info(msg.name)
     computer = get_computer(name, uuid)
 
-    if computer and computer.status == 'unsubscribed':
-        Error.objects.create(
-            computer,
-            computer.project,
-            f'{get_client_ip(request)} - {command} - {errmfs.error_info(errmfs.UNSUBSCRIBED_COMPUTER)}',
-        )
-        ret = return_message(command, errmfs.error(errmfs.UNSUBSCRIBED_COMPUTER))
-        return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
-
-    if computer and computer.status == 'available' and command == 'upload_computer_info':
-        Notification.objects.create(_('Computer [%s] with available status, has been synchronized') % computer)
-
     # COMPUTERS
     if command in API_PROJECT:  # IF COMMAND IS BY PROJECT
         if computer:
@@ -171,7 +165,18 @@ def api_v4(request):
                             computer.project,
                             f'{get_client_ip(request)} - {command} - {errmfs.error_info(errmfs.INVALID_SIGNATURE)}',
                         )
+                elif computer.status == 'unsubscribed':
+                    Error.objects.create(
+                        computer,
+                        computer.project,
+                        f'{get_client_ip(request)} - {command} - {errmfs.error_info(errmfs.UNSUBSCRIBED_COMPUTER)}',
+                    )
+                    ret = return_message(command, errmfs.error(errmfs.UNSUBSCRIBED_COMPUTER))
                 else:
+                    if computer.status == 'available' and command == 'upload_computer_info':
+                        Notification.objects.create(
+                            _('Computer [%s] with available status, has been synchronized') % computer
+                        )
                     handler = API_PROJECT.get(command)
                     if handler:
                         ret = handler(request, name, uuid, computer, data)

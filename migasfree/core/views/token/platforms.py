@@ -14,6 +14,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+import logging
+from urllib.parse import quote
+
 import requests
 from django.conf import settings
 from django.http import HttpResponse
@@ -155,7 +158,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
 
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
-            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/templates/{template_id}'
+            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/templates/{quote(str(template_id), safe="")}'
             params = {}
             if origin:
                 params['origin'] = origin
@@ -163,7 +166,8 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             response.raise_for_status()
             template_data = response.json()
         except Exception as e:
-            raise ValidationError(f'Failed to fetch template {template_id} from manager: {e!s}') from e
+            logging.getLogger('migasfree').error('Failed to fetch template %s from manager: %s', template_id, e)
+            raise ValidationError(f'Failed to fetch template {template_id} from manager') from e
 
         # Check if the template was not found in the manager catalog
         if not template_data or template_data.get('base_os') is None:
@@ -228,19 +232,21 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
         manager_import_result = None
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
-            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/{project.id}/import?template_id={template_id}'
+            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/{project.id}/import'
+            params = {'template_id': template_id}
             if origin:
-                url += f'&origin={origin}'
-            response = requests.post(url, headers=headers, timeout=120.0)
+                params['origin'] = origin
+            response = requests.post(url, headers=headers, params=params, timeout=120.0)
             if response.ok:
                 manager_import_result = response.json()
             else:
-                manager_import_result = {
-                    'error': f'Manager responded with HTTP {response.status_code}',
-                    'details': response.text,
-                }
+                logging.getLogger('migasfree').warning(
+                    'Manager import error for project %s: HTTP %s %s', project.id, response.status_code, response.text
+                )
+                manager_import_result = {'error': f'Manager responded with HTTP {response.status_code}'}
         except Exception as e:
-            manager_import_result = {'error': f'Could not connect to manager: {e!s}'}
+            logging.getLogger('migasfree').error('Could not connect to manager for project %s import: %s', project.id, e)
+            manager_import_result = {'error': 'Could not connect to manager'}
 
         return Response(
             {
@@ -321,7 +327,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
                     headers['Authorization'] = f'Bearer {request.auth}'
 
                 base_url = settings.MIGASFREE_MANAGER_URL
-                url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/templates/{template_id}'
+                url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/templates/{quote(str(template_id), safe="")}'
                 params = {}
                 if origin:
                     params['origin'] = origin
@@ -329,7 +335,8 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
                 response.raise_for_status()
                 template_data = response.json()
             except Exception as e:
-                raise ValidationError(f'Failed to fetch template {template_id} from manager: {e!s}') from e
+                logging.getLogger('migasfree').error('Failed to fetch template %s from manager: %s', template_id, e)
+                raise ValidationError(f'Failed to fetch template {template_id} from manager') from e
 
             if not template_data or template_data.get('base_os') is None:
                 origin_str = f" in origin '{origin}'" if origin else ''

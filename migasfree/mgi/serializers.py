@@ -110,4 +110,4 @@ class BuildSerializer(serializers.ModelSerializer):
             'log',
             'published',
         )
-        read_only_fields = ('id', '__str__', 'published')
+        read_only_fields = ('id', '__str__', 'task_id', 'published')

@@ -119,3 +119,6 @@ MIGASFREE_MANAGER_URL = os.getenv('MIGASFREE_MANAGER_URL', 'http://manager:8080'
 # Rate limiting settings for registration commands (API v4)
 API_V4_REGISTER_RATE_LIMIT_MAX = 50
 API_V4_REGISTER_RATE_LIMIT_WINDOW = 30
+
+# Number of trusted reverse proxies in front of the backend for X-Forwarded-For parsing
+MIGASFREE_NUM_PROXIES = 1

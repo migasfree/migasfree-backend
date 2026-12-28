@@ -15,6 +15,7 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 import logging
+from urllib.parse import quote
 
 import requests
 from django.conf import settings
@@ -138,19 +139,21 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
 
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
-            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{build.task_id}/status'
+            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{quote(str(build.task_id), safe="")}/status'
             response = requests.get(url, timeout=15.0)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_200_OK)
             else:
+                logger.warning('Manager status error for build %s: HTTP %s %s', build.id, response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for build %s status: %s', build.id, e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     @action(detail=True, methods=['get'], url_path='logs')
@@ -168,19 +171,21 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
 
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
-            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{build.task_id}/logs'
+            url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{quote(str(build.task_id), safe="")}/logs'
             response = requests.get(url, params={'start': start}, timeout=15.0)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_200_OK)
             else:
+                logger.warning('Manager logs error for build %s: HTTP %s %s', build.id, response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for build %s logs: %s', build.id, e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     @action(detail=True, methods=['post'], url_path='publish')

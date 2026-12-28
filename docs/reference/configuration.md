@@ -61,6 +61,7 @@ The parameters below are Python settings configured in the file referenced by `M
 | Setting | Description | Default |
 | :--- | :--- | :--- |
 | `MIGASFREE_ALERTS_WS_REQUIRE_AUTH` | Requires first-message authentication on the `/alerts/` WebSocket before joining the `stats` broadcast group (closes with code `4401` on invalid token or after 5s timeout). Set to `False` only temporarily during a staggered upgrade with older `migasfree-frontend` builds. | `True` |
+| `MIGASFREE_NUM_PROXIES` | Number of trusted reverse proxies in front of the backend when parsing `X-Forwarded-For` in `get_client_ip()`. With `1`, the rightmost valid entry is used so clients cannot spoof left-hand values. Set to `0` to ignore `X-Forwarded-For` and always use `REMOTE_ADDR`. | `1` |
 | `REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['project_keys']` | Dedicated rate limit (`ProjectKeysRateThrottle`) applied to `/api/v1/public/keys/project/`. Sized higher than `anon` (`100/minute`) to avoid blocking bulk onboarding of offices or classrooms sharing a single NAT public IP. | `'120/minute'` |
 
 Example `/var/lib/migasfree-backend/conf/settings.py` snippet:

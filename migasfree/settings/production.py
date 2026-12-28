@@ -14,7 +14,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-import importlib.util
 import os
 from pathlib import Path
 
@@ -66,6 +65,7 @@ from .migasfree import (  # noqa: F401
     MIGASFREE_NOTIFY_CHANGE_NAME,
     MIGASFREE_NOTIFY_CHANGE_UUID,
     MIGASFREE_NOTIFY_NEW_COMPUTER,
+    MIGASFREE_NUM_PROXIES,
     MIGASFREE_ORGANIZATION,
     MIGASFREE_PACKAGER_PRI_KEY,
     MIGASFREE_PACKAGER_PUB_KEY,
@@ -111,36 +111,52 @@ DATABASES = {
     }
 }
 
-# Load settings overrides from external Python file with strict permission verification
+# Load settings overrides from external Python file with strict ownership and permission checks
 _overrides_file = Path(MIGASFREE_SETTINGS_OVERRIDE)
 if _overrides_file.exists():
     import stat
     import sys
 
-    # Get file stats
-    _file_stat = _overrides_file.stat()
-    _mode = _file_stat.st_mode
-    _uid = _file_stat.st_uid
-
-    # Verify that the file is not writable by group or others (security gate)
-    _is_writable_by_others = bool(_mode & (stat.S_IWGRP | stat.S_IWOTH))
-
-    if _is_writable_by_others:
+    _open_flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        _fd = os.open(str(_overrides_file), _open_flags)
+    except OSError as _exc:
         sys.stderr.write(
-            f'ERROR: Insecure permissions on settings override file: {_overrides_file}\n'
-            f'Mode: {oct(_mode)}\n'
+            f'ERROR: Refusing to open settings override file: {_overrides_file} ({_exc})\n'
             f'The settings override has NOT been loaded.\n'
         )
     else:
-        _spec = importlib.util.spec_from_file_location('settings_override', _overrides_file)
-        _mod = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
+        try:
+            _file_stat = os.fstat(_fd)
+            _mode = _file_stat.st_mode
+            _uid = _file_stat.st_uid
 
-        # Apply only uppercase settings from the override module
-        for _key in dir(_mod):
-            if _key.isupper():
-                globals()[_key] = getattr(_mod, _key)
+            _is_regular = stat.S_ISREG(_mode)
+            _is_trusted_owner = _uid in (0, os.geteuid())
+            _is_writable_by_others = bool(_mode & (stat.S_IWGRP | stat.S_IWOTH))
 
-        del _spec, _mod, _key
+            if not _is_regular or not _is_trusted_owner or _is_writable_by_others:
+                sys.stderr.write(
+                    f'ERROR: Insecure ownership or permissions on settings override file: {_overrides_file}\n'
+                    f'Owner UID: {_uid}, Mode: {oct(_mode)}\n'
+                    f'The settings override has NOT been loaded.\n'
+                )
+            else:
+                with os.fdopen(_fd, 'r', encoding='utf-8') as _fp:
+                    _fd = -1
+                    _source = _fp.read()
+
+                _mod_namespace = {'__file__': str(_overrides_file), '__name__': 'settings_override'}
+                exec(compile(_source, str(_overrides_file), 'exec'), _mod_namespace)
+
+                # Apply only uppercase settings from the override module
+                for _key, _value in _mod_namespace.items():
+                    if _key.isupper():
+                        globals()[_key] = _value
+
+                del _source, _mod_namespace, _key, _value
+        finally:
+            if _fd >= 0:
+                os.close(_fd)
 
 del _overrides_file
