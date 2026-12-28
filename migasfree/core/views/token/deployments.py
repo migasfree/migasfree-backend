@@ -159,7 +159,7 @@ class InternalSourceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasView
         con = get_redis_connection()
         result = con.smembers('migasfree:watch:repos')
 
-        serializer = DeploymentSerializer(Deployment.objects.filter(pk__in=result), many=True)
+        serializer = DeploymentSerializer(self.get_queryset().filter(pk__in=result), many=True)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -200,7 +200,7 @@ class InternalSourceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasView
             )
 
         try:
-            target_project = Project.objects.get(pk=project_id)
+            target_project = Project.objects.scope(request.user.userprofile).get(pk=project_id)
         except Project.DoesNotExist:
             return Response(
                 {'detail': gettext('Target project not found')},

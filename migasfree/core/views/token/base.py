@@ -19,7 +19,6 @@ import io
 from dataclasses import dataclass, field
 
 from django.apps import apps
-from django.core.exceptions import ObjectDoesNotExist
 from django.db.models.fields.related import ManyToManyField
 from django.http import HttpResponse
 from rest_framework import status, viewsets
@@ -284,27 +283,13 @@ class ExportViewSet(viewsets.ViewSet):
 class MigasViewSet(viewsets.ViewSet):
     @action(methods=['get'], detail=True)
     def relations(self, request, pk=None):
-        app = self.queryset.model._meta.app_label
-        model = self.queryset.model._meta.model_name
-
-        try:
-            response = apps.get_model(app, model).objects.get(pk=pk).relations(request)
-
-            return Response(response, status=status.HTTP_200_OK)
-        except ObjectDoesNotExist:
-            return Response(status=status.HTTP_404_NOT_FOUND)
+        obj = self.get_object()
+        return Response(obj.relations(request), status=status.HTTP_200_OK)
 
     @action(methods=['get'], detail=True)
     def badge(self, request, pk=None):
-        app = self.queryset.model._meta.app_label
-        model = self.queryset.model._meta.model_name
-
-        try:
-            response = apps.get_model(app, model).objects.get(pk=pk).badge()
-
-            return Response(response, status=status.HTTP_200_OK)
-        except ObjectDoesNotExist:
-            return Response(status=status.HTTP_404_NOT_FOUND)
+        obj = self.get_object()
+        return Response(obj.badge(), status=status.HTTP_200_OK)
 
     @action(methods=['post'], detail=False, url_path='filter')
     def filter_list(self, request, *args, **kwargs):

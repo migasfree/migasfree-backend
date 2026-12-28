@@ -94,7 +94,7 @@ class PackageViewSet(
         if 'name' not in data:
             data['name'], data['version'], data['architecture'] = Package.normalized_name(data['fullname'])
 
-        store = get_object_or_404(Store, pk=data['store'][0])
+        store = get_object_or_404(Store.objects.scope(request.user.userprofile), pk=data['store'][0])
 
         if not data['name']:
             package_path = save_tempfile(data['files'][0])
@@ -145,7 +145,7 @@ class PackageViewSet(
         """
         Returns packages that are not in any deployment
         """
-        serializer = PackageSerializer(Package.objects.filter(deployment__id=None, store__isnull=False), many=True)
+        serializer = PackageSerializer(self.get_queryset().filter(deployment__id=None, store__isnull=False), many=True)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -255,8 +255,9 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
             project_id = request.data.get('project', 0)
             store_id = request.data.get('store', 0)
 
-            project = Project.objects.get(id=project_id)
-            store = Store.objects.get(id=store_id)
+            user = request.user.userprofile
+            project = get_object_or_404(Project.objects.scope(user), id=project_id)
+            store = get_object_or_404(Store.objects.scope(user), id=store_id)
 
             if project and store:
                 packages = request.data.getlist('packages', [])
@@ -308,7 +309,7 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
             )
 
         try:
-            target = Project.objects.get(pk=project_id)
+            target = Project.objects.scope(request.user.userprofile).get(pk=project_id)
         except Project.DoesNotExist:
             return Response(
                 {'detail': gettext('Target project not found.')},

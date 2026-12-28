@@ -307,7 +307,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
 
         if project_id:
             try:
-                project = Project.objects.get(id=project_id)
+                project = Project.objects.scope(request.user.userprofile).get(id=project_id)
             except Project.DoesNotExist:
                 return Response(
                     {'error': f'Project with ID {project_id} does not exist'}, status=status.HTTP_404_NOT_FOUND
@@ -381,8 +381,8 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             )
 
         try:
-            # Check if project exists
-            Project.objects.get(id=project_id)
+            # Check if project exists in user scope
+            Project.objects.scope(request.user.userprofile).get(id=project_id)
         except Project.DoesNotExist:
             return Response(
                 {'error': f'Project with ID {project_id} does not exist'},

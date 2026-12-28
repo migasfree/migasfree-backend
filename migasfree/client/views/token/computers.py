@@ -98,7 +98,7 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
 
         devices = data.get('assigned_logical_devices_to_cid[]', data.get('assigned_logical_devices_to_cid', None))
         if devices or isinstance(devices, list):
-            computer = get_object_or_404(models.Computer, pk=kwargs['pk'])
+            computer = self.get_object()
 
             try:
                 assigned_logical_devices_to_cid = list(map(int, devices))
@@ -255,7 +255,7 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
         Exchanges tags, status and devices
         """
         source = self.get_object()
-        target = get_object_or_404(models.Computer, id=request.data.get('target'))
+        target = get_object_or_404(self.get_queryset(), id=request.data.get('target'))
 
         models.Computer.replacement(source, target)
 
@@ -264,15 +264,15 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     @action(methods=['get'], detail=False)
     def synchronizing(self, request):
         result, _ = filter_computers_by_date(gt)
-        sync_computers = models.Computer.objects.filter(pk__in=result)
+        sync_computers = self.get_queryset().filter(pk__in=result)
 
-        serializer = serializers.ComputerSerializer(sync_computers, many=True)
+        serializer = serializers.ComputerSerializer(sync_computers, many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @action(methods=['get'], detail=False)
     def delayed(self, request):
         result, _ = filter_computers_by_date(le)
-        delayed_computers = models.Computer.objects.filter(pk__in=result)
+        delayed_computers = self.get_queryset().filter(pk__in=result)
 
         serializer = serializers.ComputerSerializer(delayed_computers, many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)

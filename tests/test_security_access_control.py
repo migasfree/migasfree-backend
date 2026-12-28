@@ -3,7 +3,7 @@ import json
 import uuid
 from unittest.mock import patch
 
-from channels.testing import WebsocketCommunicator
+from asgiref.testing import ApplicationCommunicator
 from django.contrib import admin
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
@@ -324,6 +324,32 @@ class TestGraphQLAuth(TestCase):
         self.assertIn('errors', response.json())
 
 
+class _WebsocketCommunicator(ApplicationCommunicator):
+    def __init__(self, application, path):
+        super().__init__(
+            application,
+            {'type': 'websocket', 'path': path, 'query_string': b'', 'headers': [], 'subprotocols': []},
+        )
+
+    async def connect(self, timeout=1):
+        await self.send_input({'type': 'websocket.connect'})
+        response = await self.receive_output(timeout)
+        if response['type'] == 'websocket.close':
+            return (False, response.get('code', 1000))
+        return (True, response.get('subprotocol'))
+
+    async def send_json_to(self, data):
+        await self.send_input({'type': 'websocket.receive', 'text': json.dumps(data)})
+
+    async def receive_json_from(self, timeout=1):
+        response = await self.receive_output(timeout)
+        return json.loads(response['text'])
+
+    async def disconnect(self, code=1000):
+        await self.send_input({'type': 'websocket.disconnect', 'code': code})
+        await self.wait()
+
+
 class TestStatsConsumerAuth(TransactionTestCase):
     def setUp(self):
         self.user = UserProfile.objects.create(
@@ -334,7 +360,7 @@ class TestStatsConsumerAuth(TransactionTestCase):
 
     def test_invalid_first_message_closes_4401(self):
         async def run():
-            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            communicator = _WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
             connected, _ = await communicator.connect()
             self.assertTrue(connected)
             await communicator.send_json_to({'type': 'ping'})
@@ -349,7 +375,7 @@ class TestStatsConsumerAuth(TransactionTestCase):
 
     def test_valid_drf_token_authenticates_and_receives_alerts(self):
         async def run():
-            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            communicator = _WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
             connected, _ = await communicator.connect()
             self.assertTrue(connected)
             await communicator.send_json_to({'type': 'auth', 'token': self.token.key})
@@ -361,7 +387,7 @@ class TestStatsConsumerAuth(TransactionTestCase):
 
     def test_valid_jwt_authenticates(self):
         async def run():
-            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            communicator = _WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
             connected, _ = await communicator.connect()
             self.assertTrue(connected)
             await communicator.send_json_to({'type': 'auth', 'token': self.jwt})
