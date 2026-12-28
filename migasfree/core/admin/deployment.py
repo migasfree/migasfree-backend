@@ -18,14 +18,18 @@
 Deployment admin classes (Deployment, InternalSource, ExternalSource).
 """
 
+from contextvars import ContextVar
+
 from django.contrib import admin
 from django.db.models import Prefetch
 from django.utils.translation import gettext_lazy as _
 
 from ...utils import cmp
 from ..forms import DeploymentForm, ExternalSourceForm, InternalSourceForm
-from ..models import Attribute, Deployment, ExternalSource, InternalSource
+from ..models import Attribute, Deployment, Domain, ExternalSource, InternalSource, Package, PackageSet, Project
 from ..pms import tasks
+
+_DEPLOYMENT_ADMIN_USER_VAR = ContextVar('deployment_admin_user', default=None)
 
 
 @admin.register(Deployment)
@@ -72,7 +76,8 @@ class DeploymentAdmin(admin.ModelAdmin):
     )
 
     def computers(self, obj):
-        related_objects = obj.related_objects('computer', self.user.userprofile)
+        user = _DEPLOYMENT_ADMIN_USER_VAR.get()
+        related_objects = obj.related_objects('computer', user.userprofile if user else None)
         return related_objects.count() if related_objects else 0
 
     computers.short_description = _('Computers')
@@ -117,8 +122,42 @@ class DeploymentAdmin(admin.ModelAdmin):
                 }
                 tasks.remove_repository_metadata.delay(removal_payload)
 
+    def formfield_for_manytomany(self, db_field, request=None, **kwargs):
+        if request and request.user.is_authenticated:
+            profile = request.user.userprofile
+            if db_field.name in ('included_attributes', 'excluded_attributes'):
+                kwargs['queryset'] = Attribute.objects.scope(profile)
+            elif db_field.name == 'available_packages':
+                kwargs['queryset'] = Package.objects.scope(profile)
+            elif db_field.name == 'available_package_sets':
+                kwargs['queryset'] = PackageSet.objects.scope(profile)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def formfield_for_foreignkey(self, db_field, request=None, **kwargs):
+        if request and request.user.is_authenticated:
+            profile = request.user.userprofile
+            if db_field.name == 'project':
+                kwargs['queryset'] = Project.objects.scope(profile)
+            elif db_field.name == 'domain' and not profile.is_superuser and not profile.is_view_all():
+                kwargs['queryset'] = Domain.objects.filter(pk__in=profile.domains.values_list('id', flat=True))
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def changelist_view(self, request, extra_context=None):
+        token = _DEPLOYMENT_ADMIN_USER_VAR.set(request.user)
+        try:
+            return super().changelist_view(request, extra_context=extra_context)
+        finally:
+            _DEPLOYMENT_ADMIN_USER_VAR.reset(token)
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        token = _DEPLOYMENT_ADMIN_USER_VAR.set(request.user)
+        try:
+            return super().change_view(request, object_id, form_url=form_url, extra_context=extra_context)
+        finally:
+            _DEPLOYMENT_ADMIN_USER_VAR.reset(token)
+
     def get_queryset(self, request):
-        self.user = request.user
+        _DEPLOYMENT_ADMIN_USER_VAR.set(request.user)
         qs = Attribute.objects.scope(request.user.userprofile)
 
         return (

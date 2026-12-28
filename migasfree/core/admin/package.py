@@ -81,7 +81,10 @@ class PackageSetAdmin(admin.ModelAdmin):
 
     def formfield_for_manytomany(self, db_field, request=None, **kwargs):
         if db_field.name == 'packages':
-            kwargs['queryset'] = Package.objects.filter(store__isnull=False)
+            qs = Package.objects.filter(store__isnull=False)
+            if request and request.user.is_authenticated:
+                qs = Package.objects.scope(request.user.userprofile).filter(store__isnull=False)
+            kwargs['queryset'] = qs
 
             return db_field.formfield(**kwargs)
 

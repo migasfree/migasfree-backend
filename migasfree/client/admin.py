@@ -188,7 +188,10 @@ class ComputerAdmin(admin.ModelAdmin):
 
     def formfield_for_manytomany(self, db_field, request=None, **kwargs):
         if db_field.name == 'sync_attributes':
-            kwargs['queryset'] = Attribute.objects.filter(property_att__enabled=True)
+            qs = Attribute.objects.filter(property_att__enabled=True)
+            if request and request.user.is_authenticated:
+                qs = Attribute.objects.scope(request.user.userprofile).filter(property_att__enabled=True)
+            kwargs['queryset'] = qs
             return db_field.formfield(**kwargs)
 
         return super().formfield_for_manytomany(db_field, request, **kwargs)
@@ -197,8 +200,11 @@ class ComputerAdmin(admin.ModelAdmin):
         if db_field.name == 'default_logical_device':
             computer_id = resolve(request.path).kwargs.get('object_id', 0)
             if computer_id:
-                computer = Computer.objects.get(pk=computer_id)
-                kwargs['queryset'] = Logical.objects.filter(pk__in=[x.id for x in computer.logical_devices()])
+                computer = Computer.objects.scope(request.user.userprofile).filter(pk=computer_id).first()
+                if computer:
+                    kwargs['queryset'] = Logical.objects.filter(pk__in=[x.id for x in computer.logical_devices()])
+                else:
+                    kwargs['queryset'] = Logical.objects.none()
 
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 

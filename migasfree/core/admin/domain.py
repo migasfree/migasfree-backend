@@ -101,3 +101,19 @@ class DomainAdmin(admin.ModelAdmin):
             },
         ),
     )
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        user = request.user.userprofile
+        if not user.is_superuser and not user.is_view_all():
+            qs = qs.filter(pk__in=user.domains.values_list('id', flat=True))
+        return qs
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

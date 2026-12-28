@@ -18,11 +18,15 @@
 Schedule admin classes (Schedule, ScheduleDelay).
 """
 
+from contextvars import ContextVar
+
 from django.contrib import admin
 from django.db.models import Prefetch
 from django.utils.translation import gettext_lazy as _
 
 from ..models import Attribute, Schedule, ScheduleDelay
+
+_SCHEDULE_ADMIN_USER_VAR = ContextVar('schedule_admin_user', default=None)
 
 
 class ScheduleDelayLine(admin.TabularInline):
@@ -33,13 +37,14 @@ class ScheduleDelayLine(admin.TabularInline):
     ordering = ('delay',)
 
     def computers(self, obj):
-        related_objects = obj.related_objects('computer', self.request.user.userprofile)
+        user = _SCHEDULE_ADMIN_USER_VAR.get()
+        related_objects = obj.related_objects('computer', user.userprofile if user else None)
         return related_objects.count() if related_objects else 0
 
     computers.short_description = _('Computers')
 
     def get_queryset(self, request):
-        self.request = request
+        _SCHEDULE_ADMIN_USER_VAR.set(request.user)
         qs = Attribute.objects.scope(request.user.userprofile)
 
         return ScheduleDelay.objects.scope(request.user.userprofile).prefetch_related(
