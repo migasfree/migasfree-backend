@@ -38,12 +38,15 @@ class TestCsvExportWithoutImportExport(APITestCase):
         self.attr = ClientAttribute.objects.create(property_att=prop, value='+SUM(A1:A2)', description='@formula')
 
     def _parse_csv(self, response):
-        return list(csv.reader(io.StringIO(response.content.decode('utf-8'))))
+        raw = b''.join(response.streaming_content) if response.streaming else response.content
+        return list(csv.reader(io.StringIO(raw.decode('utf-8'))))
 
     def test_project_export_columns_and_formula_neutralization(self):
         resp = self.client.get('/api/v1/token/projects/export/')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.streaming)
         self.assertEqual(resp['Content-Type'], 'text/csv')
+        self.assertEqual(resp['X-Content-Type-Options'], 'nosniff')
         rows = self._parse_csv(resp)
         self.assertEqual(rows[0], ['id', 'name', 'pms', 'auto_register_computers', 'platform__name'])
         self.assertEqual(rows[1][1], "'=HYPERLINK(\"http://evil.test\")")

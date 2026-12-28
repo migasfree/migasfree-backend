@@ -15,18 +15,23 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 import csv
-import io
 from dataclasses import dataclass, field
 
 from django.apps import apps
 from django.db.models.fields.related import ManyToManyField
-from django.http import HttpResponse
+from django.http import StreamingHttpResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 _CSV_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+CSV_STREAM_CHUNK_SIZE = 2000
+
+
+class _Echo:
+    def write(self, value):
+        return value
 
 
 def _sanitize_csv_cell(value):
@@ -87,13 +92,12 @@ class _CsvExportSpec:
                 names.append(extra_name)
         return names
 
-    def render_csv(self, queryset, user=None):
+    def iter_csv(self, queryset, user=None):
         headers = self.get_headers()
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(headers)
+        writer = csv.writer(_Echo())
+        yield writer.writerow(headers)
 
-        for obj in queryset:
+        for obj in queryset.iterator(chunk_size=CSV_STREAM_CHUNK_SIZE):
             row = []
             for name in headers:
                 if name in self.overrides:
@@ -103,9 +107,10 @@ class _CsvExportSpec:
                 else:
                     val = _resolve_field_value(obj, name)
                 row.append(_sanitize_csv_cell(val))
-            writer.writerow(row)
+            yield writer.writerow(row)
 
-        return buffer.getvalue()
+    def render_csv(self, queryset, user=None):
+        return ''.join(self.iter_csv(queryset, user=user))
 
 
 _EXPORT_SPECS = {
@@ -268,14 +273,13 @@ class ExportViewSet(viewsets.ViewSet):
             new_params.update(request.data)
             request._request.GET = new_params
 
-        csv_data = spec.render_csv(self.filter_queryset(self.get_queryset()), user=request.user.userprofile)
-
-        response = HttpResponse(
-            csv_data,
+        response = StreamingHttpResponse(
+            spec.iter_csv(self.filter_queryset(self.get_queryset()), user=request.user.userprofile),
             status=status.HTTP_200_OK,
             content_type='text/csv',
         )
         response['Content-Disposition'] = f'attachment; filename="{self.basename}.csv"'
+        response['X-Content-Type-Options'] = 'nosniff'
 
         return response
 
