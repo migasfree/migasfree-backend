@@ -272,21 +272,27 @@ class TestLowHardeningFixes(TestCase):
 
         self.assertEqual(con.hset.call_args.kwargs['mapping']['result'], 0)
 
-    def test_user_profile_admin_activate_action_uses_change_userprofile_perm(self):
+    def test_user_profile_admin_activate_action_and_preferences_security(self):
         admin_obj = UserProfileAdmin(UserProfile, AdminSite())
         perm = Permission.objects.get(content_type__app_label='core', codename='change_userprofile')
         self.staff_user.user_permissions.add(perm)
 
         request = self.factory.get('/admin/core/userprofile/')
         request.user = self.staff_user
-        actions = admin_obj.get_actions(request)
-        self.assertIn('activate_users', actions)
+        self.assertNotIn('activate_users', admin_obj.get_actions(request))
 
-        self.staff_user.user_permissions.remove(perm)
-        no_perm_user = UserProfile.objects.create_user(username='noperm_staff', password='pw', is_staff=True)
-        request.user = no_perm_user
-        actions = admin_obj.get_actions(request)
-        self.assertNotIn('activate_users', actions)
+        staff_form = admin_obj.get_form(request, obj=self.staff_user, change=True)
+        self.assertIn('domain_preference', staff_form.base_fields)
+        self.assertIn('scope_preference', staff_form.base_fields)
+        self.assertTrue(staff_form.base_fields['domain_preference'].disabled)
+        self.assertTrue(staff_form.base_fields['scope_preference'].disabled)
+        self.assertEqual(list(admin_obj.get_queryset(request)), [self.staff_user])
+
+        request.user = self.superuser
+        self.assertIn('activate_users', admin_obj.get_actions(request))
+        admin_form = admin_obj.get_form(request, obj=self.staff_user, change=True)
+        self.assertFalse(admin_form.base_fields['domain_preference'].disabled)
+        self.assertFalse(admin_form.base_fields['scope_preference'].disabled)
 
     def test_api_v4_upload_server_package_does_not_double_write_on_create(self):
         uploaded = SimpleUploadedFile('pkg_1.0_amd64.deb', b'fake-deb')

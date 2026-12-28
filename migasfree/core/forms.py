@@ -318,7 +318,8 @@ class UserProfileForm(forms.ModelForm):
                 if domain_admin_group.id in list(cleaned_data['groups'].values_list('id', flat=True)):
                     raise ValidationError(_('This user must be one domain at least'))
 
-        if cleaned_data['domain_preference'] and cleaned_data['domain_preference'] not in list(cleaned_data['domains']):
+        domain_preference = cleaned_data.get('domain_preference')
+        if domain_preference and domain_preference not in list(cleaned_data.get('domains', [])):
             raise ValidationError(_('Domain preference not in selected Domains'))
 
         return cleaned_data
@@ -338,4 +339,6 @@ class UserProfileForm(forms.ModelForm):
             'groups',
             'user_permissions',
             'domains',
+            'domain_preference',
+            'scope_preference',
         )

@@ -72,7 +72,15 @@ class UserProfileAdmin(admin.ModelAdmin):
         ),
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if not request.user.is_superuser:
+            qs = qs.filter(pk=request.user.pk)
+        return qs
+
     def activate_users(self, request, queryset):
+        if not request.user.is_superuser:
+            return
         cnt = queryset.filter(is_active=False).update(is_active=True)
         self.message_user(request, f'Activated {cnt} users.')
 
@@ -80,7 +88,7 @@ class UserProfileAdmin(admin.ModelAdmin):
 
     def get_actions(self, request):
         actions = super().get_actions(request)
-        if not request.user.has_perm('core.change_userprofile'):
+        if not request.user.is_superuser:
             actions.pop('activate_users', None)
 
         return actions
@@ -99,6 +107,8 @@ class UserProfileAdmin(admin.ModelAdmin):
                 'groups',
                 'user_permissions',
                 'domains',
+                'domain_preference',
+                'scope_preference',
             }
 
         for item in disabled_fields:
