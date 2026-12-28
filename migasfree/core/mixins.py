@@ -117,9 +117,9 @@ class SafeConnectionMixin:
 
         logger.debug('mTLS identity verified: uuid=%s', cert_uuid)
 
-    def verify_computer_identity(self, request, computer, check_project=True):
+    def verify_computer_identity(self, request, computer, check_project=True, allow_unsubscribed=False):
         """
-        Verify mTLS certificate identity and ensure computer belongs to the authenticated project.
+        Verify mTLS certificate identity, project membership, and active subscription status.
         """
         self.verify_mtls_identity(request, computer.uuid)
         if check_project and self.project and computer.project_id != self.project.id:
@@ -129,6 +129,9 @@ class SafeConnectionMixin:
                 self.project.id,
             )
             raise PermissionDenied(_('Unexpected Computer Project'))
+        if not allow_unsubscribed and computer.status == 'unsubscribed':
+            logger.warning('Unsubscribed computer attempted safe request: computer_id=%s', computer.id)
+            raise PermissionDenied(_('Unsubscribed computer'))
 
     def get_claims(self, data):
         """

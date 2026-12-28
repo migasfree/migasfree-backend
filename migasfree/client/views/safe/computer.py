@@ -104,8 +104,21 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         self.verify_mtls_identity(request, claims.get('uuid'))
 
         computer = get_computer(claims.get('uuid'), claims.get('name'))
+        user = auth.authenticate(username=claims.get('username'), password=claims.get('password'))
         if computer:
             self.verify_mtls_identity(request, computer.uuid)
+            is_authorized_update = bool(
+                user and user.is_authenticated and (user.is_superuser or user.has_perm('client.change_computer'))
+            )
+            if computer.project_id != self.project.id and not is_authorized_update:
+                return Response(
+                    self.create_response(gettext('Computer cannot be registered')), status=status.HTTP_403_FORBIDDEN
+                )
+            if computer.status == 'unsubscribed' and not is_authorized_update:
+                return Response(
+                    self.create_response(gettext('Unsubscribed computer')), status=status.HTTP_403_FORBIDDEN
+                )
+
             computer = is_computer_changed(
                 computer, claims.get('name'), self.project, claims.get('ip_address'), claims.get('uuid')
             )
@@ -116,9 +129,8 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
             serializer = serializers.ComputerSerializer(computer, context={'request': request})
             return Response(self.create_response(serializer.data), status=status.HTTP_200_OK)
 
-        user = auth.authenticate(username=claims.get('username'), password=claims.get('password'))
         if not self.project.auto_register_computers and (
-            not user or not user.is_superuser or not user.has_perm('client.add_computer')
+            not user or (not user.is_superuser and not user.has_perm('client.add_computer'))
         ):
             return Response(
                 self.create_response(gettext('Computer cannot be registered')), status=status.HTTP_401_UNAUTHORIZED
@@ -333,8 +345,12 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         # attribute sets
         computer.sync_attributes.add(*AttributeSet.process(computer.get_all_attributes()))
 
+        new_uuid = claims.get('uuid')
+        if new_uuid and new_uuid != computer.uuid:
+            self.verify_mtls_identity(request, new_uuid)
+
         models.Computer.objects.filter(pk=computer.pk).update(
-            uuid=claims.get('uuid'),
+            uuid=new_uuid,
             name=claims.get('name'),
             fqdn=claims.get('fqdn'),
             ip_address=claims.get('ip_address'),
