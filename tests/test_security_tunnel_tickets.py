@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import requests
 from asgiref.testing import ApplicationCommunicator
@@ -11,6 +11,7 @@ from rest_framework.test import APITestCase
 
 from migasfree.client.consumers import TUNNEL_TICKET_PREFIX, TunnelConsumer
 from migasfree.client.models import Computer
+from migasfree.client.permissions import IsPackager
 from migasfree.core.models import (
     BasicProperty,
     ClientAttribute,
@@ -99,6 +100,8 @@ class TestRemoteAccessTicketEndpoint(APITestCase):
         # remote_access_computer without is_staff must NOT allow issuing tickets (migasfree-play)
         remote_perm = Permission.objects.get(codename='remote_access_computer')
         self.user.user_permissions.add(remote_perm)
+        self.user = UserProfile.objects.get(pk=self.user.pk)
+        self.client.force_authenticate(user=self.user)
         self.user.is_staff = False
         self.user.save(update_fields=['is_staff'])
         resp_non_staff = self.client.post(
@@ -140,13 +143,59 @@ class TestRemoteAccessTicketEndpoint(APITestCase):
 
     @patch('migasfree.client.views.token.computers.requests.get')
     def test_remote_access_hides_manager_exception_details(self, mock_get):
-        perm = Permission.objects.get(codename='view_computer')
-        self.user.user_permissions.add(perm)
+        view_perm = Permission.objects.get(codename='view_computer')
+        remote_perm = Permission.objects.get(codename='remote_access_computer')
+        self.user.user_permissions.add(view_perm, remote_perm)
         mock_get.side_effect = requests.ConnectionError('secret internal manager host 10.0.0.5')
 
         resp = self.client.get(f'/api/v1/token/computers/{self.comp_a.id}/remote-access/')
         self.assertEqual(resp.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertEqual(resp.json()['error'], 'Could not connect to manager')
+
+    @patch('migasfree.client.views.token.computers.requests.get')
+    def test_remote_access_get_requires_perm_and_filters_response(self, mock_get):
+        view_perm = Permission.objects.get(codename='view_computer')
+        self.user.user_permissions.add(view_perm)
+
+        denied = self.client.get(f'/api/v1/token/computers/{self.comp_a.id}/remote-access/')
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+        mock_get.assert_not_called()
+
+        remote_perm = Permission.objects.get(codename='remote_access_computer')
+        self.user.user_permissions.add(remote_perm)
+        self.user = UserProfile.objects.get(pk=self.user.pk)
+        self.client.force_authenticate(user=self.user)
+        mock_resp = MagicMock(status_code=status.HTTP_200_OK)
+        mock_resp.json.return_value = {
+            'id': self.comp_a.id,
+            'name': self.comp_a.name,
+            'services': ['ssh', 'vnc'],
+            'relay': 'wss://example.com/tunnel',
+            'server_ip': '10.0.0.9',
+            'client_cn': 'UUID_CERT-1',
+        }
+        mock_get.return_value = mock_resp
+
+        ok = self.client.get(f'/api/v1/token/computers/{self.comp_a.id}/remote-access/')
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        data = ok.json()
+        self.assertEqual(data['status'], 'online')
+        self.assertEqual(data['services'], ['ssh', 'vnc'])
+        self.assertNotIn('server_ip', data)
+        self.assertNotIn('client_cn', data)
+
+    def test_is_packager_requires_add_and_change_package(self):
+        perm_change = Permission.objects.get(content_type__app_label='core', codename='change_package')
+        perm_add = Permission.objects.get(content_type__app_label='core', codename='add_package')
+        packager = UserProfile.objects.create_user(username='pkg_user', password='pw', is_staff=True)
+        packager.user_permissions.add(perm_change)
+
+        request = MagicMock(data={'username': 'pkg_user', 'password': 'pw'})
+        permission = IsPackager()
+        self.assertFalse(permission.has_permission(request, None))
+
+        packager.user_permissions.add(perm_add)
+        self.assertTrue(permission.has_permission(request, None))
 
 
 class TestTunnelConsumerTickets(TransactionTestCase):

@@ -24,4 +24,4 @@ class IsPackager(permissions.BasePermission):
         if not user:
             return False
 
-        return user.is_superuser or user.has_perm('core.change_package')
+        return user.is_superuser or (user.has_perm('core.add_package') and user.has_perm('core.change_package'))

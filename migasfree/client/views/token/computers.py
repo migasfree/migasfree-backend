@@ -429,8 +429,17 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
 
         return Response(NodeOnlySerializer(results, many=True).data, status=status.HTTP_200_OK)
 
+    @staticmethod
+    def _has_remote_access_perm(user):
+        return user.is_active and (
+            user.is_superuser or (user.is_staff and user.has_perm('client.remote_access_computer'))
+        )
+
     @action(methods=['get'], detail=True, url_path='remote-access', url_name='remote-access')
     def remote_access(self, request, pk=None):
+        if not self._has_remote_access_perm(request.user):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+
         computer = self.get_object()
 
         manager_url = settings.MIGASFREE_MANAGER_URL
@@ -440,8 +449,15 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
             resp = requests.get(url, timeout=3)
             if resp.status_code == status.HTTP_200_OK:
                 data = resp.json()
-                data['status'] = 'online'
-                return Response(data, status=status.HTTP_200_OK)
+                return Response(
+                    {
+                        'status': 'online',
+                        'services': data.get('services', []),
+                        'relay': data.get('relay'),
+                        'name': data.get('name', ''),
+                    },
+                    status=status.HTTP_200_OK,
+                )
             elif resp.status_code == status.HTTP_404_NOT_FOUND:
                 return Response({'status': 'offline'}, status=status.HTTP_200_OK)
             else:
@@ -467,10 +483,7 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     )
     def remote_access_ticket(self, request, pk=None):
         """Issue a single-use short-lived WebSocket ticket for remote access tunnels."""
-        if not request.user.is_active or not (
-            request.user.is_superuser
-            or (request.user.is_staff and request.user.has_perm('client.remote_access_computer'))
-        ):
+        if not self._has_remote_access_perm(request.user):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
         computer = self.get_object()
