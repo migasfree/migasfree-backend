@@ -14,20 +14,21 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-import locale
 import time
 from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, status
 from rest_framework.decorators import action, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from ...client.models import Error, Fault, Migration, Synchronization
 from ...utils import replace_keys
-from .events import EventViewSet, event_by_day, event_by_month, month_interval
+from .events import MAX_DAILY_BUCKETS, EventViewSet, event_by_day, event_by_month, month_interval
 
 
 @extend_schema(tags=['stats'])
@@ -90,7 +91,6 @@ class EventProjectViewSet(EventViewSet):
         begin_date = request.query_params.get('begin', '')
         end_date = request.query_params.get('end', '')
 
-        locale.setlocale(locale.LC_ALL, '')  # strftime not using locale settings (python3)
         now = time.localtime()
         fmt = '%Y-%m-%d'
 
@@ -103,6 +103,11 @@ class EventProjectViewSet(EventViewSet):
             begin_date = timezone.make_aware(datetime.strptime(begin_date, fmt))
         except ValueError:
             begin_date = end_date - timedelta(days=settings.DAILY_RANGE)
+
+        if begin_date > end_date:
+            begin_date, end_date = end_date, begin_date
+        if (end_date - begin_date).days > MAX_DAILY_BUCKETS:
+            raise ValidationError(_('Requested date range exceeds maximum allowed days (%s).') % MAX_DAILY_BUCKETS)
 
         event_class = self.get_event_class()
 

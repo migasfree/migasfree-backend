@@ -26,7 +26,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action, permission_classes
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from ...client.models import (
@@ -39,6 +39,11 @@ from ...client.models import (
 )
 from ...core.models import Project
 from ...utils import to_heatmap
+
+MAX_YEARLY_BUCKETS = 20
+MAX_MONTHLY_BUCKETS = 120
+MAX_DAILY_BUCKETS = 366
+MAX_HOURLY_BUCKETS = 744
 
 computer_id = OpenApiParameter(
     name='computer_id', location=OpenApiParameter.QUERY, default=0, description='Computer ID', type=OpenApiTypes.INT
@@ -107,6 +112,10 @@ def month_interval(begin_month='', end_month=''):
 
     if begin_date > end_date:
         begin_date, end_date = end_date, begin_date
+
+    month_span = (end_date.year - begin_date.year) * 12 + (end_date.month - begin_date.month)
+    if month_span > MAX_MONTHLY_BUCKETS:
+        raise ValidationError(_('Requested date range exceeds maximum allowed months (%s).') % MAX_MONTHLY_BUCKETS)
 
     return first_day_month(begin_date), end_date
 

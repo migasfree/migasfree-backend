@@ -2,9 +2,11 @@ import redis
 from django.conf import settings
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.test import APIClient, APITestCase
 
 from migasfree.core.models import Platform, Project, UserProfile
+from migasfree.stats.views.events import month_interval
 
 
 class TestYearlySync(APITestCase):
@@ -92,3 +94,34 @@ class TestMonthlySync(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()['x_labels'], ['2022-01'])
+
+    def test_yearly_sync_rejects_non_integer_and_excessive_range(self):
+        url = reverse('stats-syncs-yearly')
+        self.assertEqual(
+            self.client.get(url, data={'begin': 'abc', 'end': 2023}).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.get(url, data={'begin': 2000, 'end': 2050}).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_monthly_daily_hourly_reject_excessive_ranges(self):
+        self.assertEqual(
+            self.client.get(reverse('stats-syncs-monthly'), data={'begin': '2000-01', 'end': '2030-01'}).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse('stats-syncs-daily'), data={'begin': '2020-01-01', 'end': '2025-01-01'}
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse('stats-syncs-hourly'), data={'begin': '2025-01-01T00', 'end': '2025-06-01T00'}
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        with self.assertRaises(DRFValidationError):
+            month_interval('2000-01', '2030-01')

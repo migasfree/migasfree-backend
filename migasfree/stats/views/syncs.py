@@ -14,7 +14,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-import locale
 import time
 from datetime import datetime, timedelta
 
@@ -36,7 +35,13 @@ from ...client.models import Synchronization
 from ...core.models import Project
 from ...utils import replace_keys
 from .. import validators
-from .events import month_year_iter
+from .events import (
+    MAX_DAILY_BUCKETS,
+    MAX_HOURLY_BUCKETS,
+    MAX_MONTHLY_BUCKETS,
+    MAX_YEARLY_BUCKETS,
+    month_year_iter,
+)
 from .events_project import EventProjectViewSet
 
 
@@ -77,14 +82,22 @@ class SyncStatsViewSet(EventProjectViewSet):
             end int (Y)
             project_id int
         """
-        begin = int(request.query_params.get('begin', time.localtime()[0]))
-        end = int(request.query_params.get('end', time.localtime()[0] + 1))
+        try:
+            begin = int(request.query_params.get('begin', time.localtime()[0]))
+            end = int(request.query_params.get('end', time.localtime()[0] + 1))
+        except (TypeError, ValueError) as exc:
+            raise DRFValidationError(_('Invalid year parameter.')) from exc
 
         try:
             validators.validate_year(begin)
             validators.validate_year(end)
         except ValidationError as e:
             return Response(e, status=status.HTTP_404_NOT_FOUND)
+
+        if begin > end:
+            begin, end = end, begin
+        if end - begin > MAX_YEARLY_BUCKETS:
+            raise DRFValidationError(_('Requested year range exceeds maximum allowed (%s).') % MAX_YEARLY_BUCKETS)
 
         _project_id, key = self._resolve_sync_scope(request, 'years')
 
@@ -121,6 +134,13 @@ class SyncStatsViewSet(EventProjectViewSet):
             begin = end - relativedelta(months=+settings.MONTHLY_RANGE)
 
         begin += relativedelta(day=1, hour=0, minute=0, second=0, microsecond=0)
+        if begin > end:
+            begin, end = end, begin
+        month_span = (end.year - begin.year) * 12 + (end.month - begin.month)
+        if month_span > MAX_MONTHLY_BUCKETS:
+            raise DRFValidationError(
+                _('Requested date range exceeds maximum allowed months (%s).') % MAX_MONTHLY_BUCKETS
+            )
 
         project_id, key = self._resolve_sync_scope(request, 'months')
 
@@ -160,7 +180,6 @@ class SyncStatsViewSet(EventProjectViewSet):
 
             return f'{date_part} ({weekday_part})'
 
-        locale.setlocale(locale.LC_ALL, '')  # strftime not using locale settings (python3)
         translation.activate(request.LANGUAGE_CODE or 'en')
         now = time.localtime()
         fmt = '%Y-%m-%d'
@@ -177,6 +196,11 @@ class SyncStatsViewSet(EventProjectViewSet):
             begin = datetime.strptime(begin, fmt)
         except ValueError:
             begin = end - timedelta(days=settings.DAILY_RANGE)
+
+        if begin > end:
+            begin, end = end, begin
+        if (end - begin).days > MAX_DAILY_BUCKETS:
+            raise DRFValidationError(_('Requested date range exceeds maximum allowed days (%s).') % MAX_DAILY_BUCKETS)
 
         project_id, key = self._resolve_sync_scope(request, 'days')
 
@@ -208,7 +232,6 @@ class SyncStatsViewSet(EventProjectViewSet):
             end string (Y-m-dTH)
             project_id int
         """
-        locale.setlocale(locale.LC_ALL, '')  # strftime not using locale settings (python3)
         now = time.localtime()
         hour = timedelta(hours=1)
         fmt = '%Y-%m-%dT%H'
@@ -226,6 +249,13 @@ class SyncStatsViewSet(EventProjectViewSet):
             end = datetime.strptime(end, fmt)
         except ValueError:
             end = datetime(now[0], now[1], now[2], now[3]) + hour
+
+        if begin > end:
+            begin, end = end, begin
+        if (end - begin).total_seconds() / 3600 > MAX_HOURLY_BUCKETS:
+            raise DRFValidationError(
+                _('Requested date range exceeds maximum allowed hours (%s).') % MAX_HOURLY_BUCKETS
+            )
 
         project_id, key = self._resolve_sync_scope(request, 'hours')
 
