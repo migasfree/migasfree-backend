@@ -132,6 +132,7 @@ This enforces the following rules for any remote server defined in external pack
 1. **Trusted CA**: The remote server's SSL certificate must be signed by a trusted Authority of Certification. If using a **self-signed certificate** or a **private corporate CA**, you must add that CA certificate to the backend's system trust store (e.g. adding it to `/usr/local/share/ca-certificates/` and running `update-ca-certificates` on Debian-based host/container).
 2. **Hostname Matching**: The domain in the `base_url` must match the Common Name (CN) or Subject Alternative Name (SAN) of the certificate. Using raw IP addresses in `base_url` is highly discouraged and will fail if the certificate does not explicitly list the IP.
 3. **Modern TLS Protocol**: The remote server must support TLS 1.2 or TLS 1.3. Connections using legacy TLS 1.0 or TLS 1.1 will be rejected during negotiation.
+4. **URL & SSRF Safety (`is_safe_url`)**: `Deployment.clean()` and `DeploymentWriteSerializer` validate `base_url` with `is_safe_url()`, which requires `http`/`https` schemes and globally routable, non-multicast IP addresses (`is_global and not is_multicast`). `_safe_urlopen()` re-validates every redirect hop, and `SourceFileService` verifies `(scheme, netloc)` invariance, enforces `MAX_FILE_SIZE` with atomic same-directory `os.replace()`, sends `X-Content-Type-Options: nosniff`, and rate-limits error notifications.
 
 
 ### 3. Key Management

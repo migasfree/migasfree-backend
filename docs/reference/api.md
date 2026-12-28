@@ -123,6 +123,7 @@ GET    /api/v1/token/computers/
 GET    /api/v1/token/computers/{id}/
 DELETE /api/v1/token/computers/{id}/software/inventory/  # is_superuser only (403 otherwise)
 DELETE /api/v1/token/computers/{id}/software/history/    # is_superuser only (403 otherwise)
+GET    /api/v1/token/{resource}/export/                  # Streamed CSV (StreamingHttpResponse + iterator, nosniff)
 ```
 
 ### Packages & Package Sets
@@ -166,15 +167,15 @@ GET/POST/PATCH/DELETE /api/v1/token/mgi/builds/       # Track build history and 
 WebSocket tunneling (`/ws/tunnel/computers/{id}/`) uses short-lived single-use tickets instead of passing API tokens in the query string:
 
 ```url
-GET  /api/v1/token/computers/{id}/remote-access/         # Check agent availability and services
+GET  /api/v1/token/computers/{id}/remote-access/         # Check agent status (requires remote_access_computer; returns status/services/relay/name)
 POST /api/v1/token/computers/{id}/remote-access/ticket/  # Issue single-use ticket (TTL 30s) for ssh/vnc/exec
 ```
 
-Connect to `wss://<host>/ws/tunnel/computers/{id}/?ticket=<ticket>&service=<ssh|vnc|exec>` (optional `&user=<name>`). Legacy `?token=` authentication is rejected.
+Connect to `wss://<host>/ws/tunnel/computers/{id}/?ticket=<ticket>&service=<ssh|vnc|exec>` (optional `&user=<name>` for `service=ssh` only, validated against `^[a-zA-Z0-9._][a-zA-Z0-9._-]{0,63}$` or rejected with close code `4000`). Non-SSH services ignore `user` (VNC passwords travel inside the RFB protocol, never in the query string). Legacy `?token=` authentication is rejected.
 
 **Authorization & Auditing:**
 
-- Issuing a ticket (`POST .../remote-access/ticket/`) and opening the WebSocket (`TunnelConsumer`) both require an active user who has access to the computer's scope **and** is either `is_superuser` or (`is_staff=True` with the `client.remote_access_computer` permission).
+- Checking status (`GET .../remote-access/`), issuing a ticket (`POST .../remote-access/ticket/`), and opening the WebSocket (`TunnelConsumer`) all require an active user who has access to the computer's scope **and** is either `is_superuser` or (`is_staff=True` with the `client.remote_access_computer` permission).
 - `client.view_computer` alone (e.g., the `Reader` group) and non-staff accounts (e.g., `migasfree-play`) are rejected with HTTP `403` on ticket issuance and WebSocket close code `4003` if revalidated on connect.
 - In default fixtures (`configure_default_users()`), `client.remote_access_computer` is granted to the **`Domain Admin`** group.
 - Every issued ticket is audit-logged at `INFO` level on the `migasfree` logger with `user_id`, `computer_id`, `service`, and `client_ip`.
@@ -203,8 +204,8 @@ Migasfree provides a powerful **GraphQL API** designed to resolve complex hierar
 - **Endpoint**: `/graphql`
 - **Method**: `POST` (or `GET` for debugging in GraphiQL)
 - **Authentication**: Required (`Authorization: Token <key>`, `Authorization: Bearer <jwt>`, or Django session cookie). Unauthenticated or invalid requests return HTTP `401`.
-- **Authorization & Scoping**: Resolvers enforce Django `view_*` model permissions (`core`, `client`, `device`, `app_catalog`) via `get_authorized_user(info, perm)`. Queries on scoped models (`Platform`, `Project`, `Deployment`, `Computer`, `Error`, `Package`, `FaultDefinition`, `PackagesByProject`, `Device`, `Logical`, `Driver`, `Policy`, `PolicyGroup`) are filtered by the authenticated user's `UserProfile` scope.
-- **Hardening**: Maximum query depth is `8` (`GRAPHQL_MAX_DEPTH`), maximum expanded field count is `100` (`GRAPHQL_MAX_FIELDS`) with fragment cycle detection, and schema introspection is disabled when `DEBUG=False`.
+- **Authorization & Scoping**: Resolvers (including nested `ComputerType` and `DeploymentType` resolvers) enforce Django `view_*` model permissions (`core`, `client`, `device`, `app_catalog`) via `get_authorized_user(info, perm)`. All GraphQL types expose explicit field allowlists (no `fields = '__all__'`). Queries on scoped models (`Platform`, `Project`, `Deployment`, `Computer`, `Error`, `Package`, `FaultDefinition`, `PackagesByProject`, `Device`, `Logical`, `Driver`, `Policy`, `PolicyGroup`) are filtered by the authenticated user's `UserProfile` scope.
+- **Hardening**: Maximum query depth is `8` (`GRAPHQL_MAX_DEPTH`), maximum expanded field count is `100` (`GRAPHQL_MAX_FIELDS`) with memoized fragment counting (including `__typename`) and cycle detection, `UserRateThrottle` enforces the `'user'` rate (`429` with `Retry-After`), and schema introspection is disabled when `DEBUG=False`.
 - **Explorer**: `/graphql` (GraphiQL is only available when `DEBUG=True` in development environments).
 
 It currently provides full type querying capabilities mimicking the REST architecture hierarchies for:
@@ -242,4 +243,5 @@ The `api_v4` application provides backward compatibility for **Migasfree Client 
 - **Endpoint**: `/api/`
 - **Mechanism**: POST request with a signed `message` file.
 - **Authentication**: Custom signature verification and `verify_mtls_identity()` on `API_PROJECT`.
-- **Auto-Registration**: Enforces `MIGASFREE_AUTOREGISTER`, `MIGASFREE_ALLOW_PROJECT_AUTOCREATE`, and `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` identically to v5, and blocks unauthenticated cross-project computer hijacking.
+- **Auto-Registration**: Enforces `MIGASFREE_AUTOREGISTER`, `MIGASFREE_ALLOW_PROJECT_AUTOCREATE`, and `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` (even when global `MIGASFREE_AUTOREGISTER = False`) identically to v5, rejects `unsubscribed` computers, verifies `check_scope()`, and blocks cross-project computer hijacking.
+- **Public Views & Packager Parity**: Plain public v4 views (`get_computer_info`, `computer_label`, `get_key_repositories`) apply cache-based per-IP rate limiting (`anon` / `project_keys`, `429` with `Retry-After`). Obtaining packager keys in v5 (`IsPackager`) requires both `core.add_package` and `core.change_package`, matching v4.
