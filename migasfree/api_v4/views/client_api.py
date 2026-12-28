@@ -1,14 +1,17 @@
 import json
 import logging
 import os
+import tempfile
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 
 from ...client.models import Error, Notification
+from ...core.mixins import SafeConnectionMixin
 from ...utils import get_client_ip, read_file, safe_join, uuid_validate
 from .. import errmfs
 from ..api import (
@@ -100,12 +103,17 @@ def check_tmp_path():
     return True
 
 
+def _sanitize_log_value(value):
+    return str(value).replace('\r', '').replace('\n', '')
+
+
 def wrap_command_result(filename, result):
     wrap(filename, result)
-    ret = read_file(filename)
-    os.remove(filename)
-
-    return ret
+    try:
+        return read_file(filename)
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
 
 
 def get_msg_info(text):
@@ -139,22 +147,29 @@ def api_v4(request):
         return HttpResponse(return_message('no_message_file', errmfs.error(errmfs.GENERIC)), content_type='text/plain')
 
     try:
-        filename = safe_join(settings.MIGASFREE_TMP_DIR, msg.name)
+        safe_join(settings.MIGASFREE_TMP_DIR, msg.name)
     except ValueError:
         return HttpResponse(
             return_message('invalid_file_path', errmfs.error(errmfs.GENERIC)), content_type='text/plain'
         )
 
-    filename_return = f'{filename}.return'
-
     command, uuid, name = get_msg_info(msg.name)
     computer = get_computer(name, uuid)
 
-    # COMPUTERS
-    if command in API_PROJECT:  # IF COMMAND IS BY PROJECT
-        if computer:
-            save_request_file(msg, filename)
-            try:
+    with tempfile.TemporaryDirectory(dir=settings.MIGASFREE_TMP_DIR) as tmpdir:
+        filename = os.path.join(tmpdir, 'message')
+        filename_return = os.path.join(tmpdir, 'return')
+
+        # COMPUTERS
+        if command in API_PROJECT:  # IF COMMAND IS BY PROJECT
+            if computer:
+                try:
+                    SafeConnectionMixin().verify_mtls_identity(request, computer.uuid)
+                except PermissionDenied:
+                    ret = return_message(command, errmfs.error(errmfs.INVALID_SIGNATURE))
+                    return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
+
+                save_request_file(msg, filename)
                 data = unwrap(filename, computer.project.name)
                 if 'errmfs' in data:
                     ret = return_message(command, data)
@@ -182,56 +197,75 @@ def api_v4(request):
                         ret = handler(request, name, uuid, computer, data)
                     else:
                         ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
-            finally:
-                if os.path.exists(filename):
-                    os.remove(filename)
-        else:
-            ret = return_message(command, errmfs.error(errmfs.COMPUTER_NOT_FOUND))
-
-        return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
-
-    # REGISTERS
-    # COMMAND NOT USE KEYS PAIR, ONLY USERNAME AND PASSWORD
-    elif command in API_REGISTER:
-        ip = get_client_ip(request)
-
-        # Rate limiting check
-        if is_register_rate_limited(ip, command):
-            logger.warning('Rate limited register attempt: ip=%s, command=%s', ip, command)
-            return HttpResponse(
-                json.dumps(return_message(command, errmfs.error(errmfs.GENERIC))), content_type='text/plain', status=429
-            )
-
-        save_request_file(msg, filename)
-        username = 'unknown'
-        try:
-            with open(filename, 'rb') as f:
-                data = json.load(f)[command]
-
-            username = data.get('username', 'unknown')
-
-            handler = API_REGISTER.get(command)
-            if handler:
-                ret = handler(request, name, uuid, computer, data)
-                # Audit logging for successful registration
-                logger.info(
-                    'Register success: ip=%s, username=%s, command=%s, computer=%s', ip, username, command, name
-                )
             else:
-                ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
-        except Exception as e:
-            logger.warning('Register failed: ip=%s, username=%s, command=%s, error=%s', ip, username, command, e)
-            ret = return_message(command, errmfs.error(errmfs.GENERIC))
-        finally:
-            if os.path.exists(filename):
-                os.remove(filename)
+                ret = return_message(command, errmfs.error(errmfs.COMPUTER_NOT_FOUND))
 
-        return HttpResponse(json.dumps(ret), content_type='text/plain')
+            return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
 
-    # PACKAGER
-    elif command in API_PACKAGER:
-        save_request_file(msg, filename)
-        try:
+        # REGISTERS
+        # COMMAND NOT USE KEYS PAIR, ONLY USERNAME AND PASSWORD
+        elif command in API_REGISTER:
+            ip = get_client_ip(request)
+
+            # Rate limiting check
+            if is_register_rate_limited(ip, command):
+                logger.warning('Rate limited register attempt: ip=%s, command=%s', ip, _sanitize_log_value(command))
+                return HttpResponse(
+                    json.dumps(return_message(command, errmfs.error(errmfs.GENERIC))),
+                    content_type='text/plain',
+                    status=429,
+                )
+
+            save_request_file(msg, filename)
+            username = 'unknown'
+            try:
+                with open(filename, 'rb') as f:
+                    data = json.load(f)[command]
+
+                username = data.get('username', 'unknown')
+
+                handler = API_REGISTER.get(command)
+                if handler:
+                    ret = handler(request, name, uuid, computer, data)
+                    err_code = None
+                    if isinstance(ret, dict):
+                        payload = ret.get(f'{command}.return')
+                        if isinstance(payload, dict) and isinstance(payload.get('errmfs'), dict):
+                            err_code = payload['errmfs'].get('code')
+                    if err_code not in (None, errmfs.ALL_OK):
+                        logger.warning(
+                            'Register failed: ip=%s, username=%s, command=%s, computer=%s, code=%s',
+                            ip,
+                            _sanitize_log_value(username),
+                            _sanitize_log_value(command),
+                            _sanitize_log_value(name),
+                            err_code,
+                        )
+                    else:
+                        logger.info(
+                            'Register success: ip=%s, username=%s, command=%s, computer=%s',
+                            ip,
+                            _sanitize_log_value(username),
+                            _sanitize_log_value(command),
+                            _sanitize_log_value(name),
+                        )
+                else:
+                    ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
+            except Exception as e:
+                logger.warning(
+                    'Register failed: ip=%s, username=%s, command=%s, error=%s',
+                    ip,
+                    _sanitize_log_value(username),
+                    _sanitize_log_value(command),
+                    _sanitize_log_value(e),
+                )
+                ret = return_message(command, errmfs.error(errmfs.GENERIC))
+
+            return HttpResponse(json.dumps(ret), content_type='text/plain')
+
+        # PACKAGER
+        elif command in API_PACKAGER:
+            save_request_file(msg, filename)
             data = unwrap(filename, 'migasfree-packager')
             if 'errmfs' in data:
                 ret = data
@@ -241,11 +275,10 @@ def api_v4(request):
                     ret = handler(request, name, uuid, computer, data[command])
                 else:
                     ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
-        finally:
-            if os.path.exists(filename):
-                os.remove(filename)
 
-        return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
+            return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
 
-    else:
-        return HttpResponse(return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND)), content_type='text/plain')
+        else:
+            return HttpResponse(
+                return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND)), content_type='text/plain'
+            )

@@ -23,8 +23,10 @@ from django.contrib import auth
 from django.core.exceptions import ObjectDoesNotExist
 
 from ...client.models import Computer
+from ...client.views.public import _is_ip_allowed_for_autoregister
 from ...client.views.safe import is_computer_changed
 from ...core.models import Platform, Project
+from ...core.pms import get_available_pms
 from ...utils import get_client_ip, uuid_change_format
 from .. import errmfs
 from ..secure import get_keys_to_client
@@ -123,21 +125,35 @@ def get_computer(name, uuid):
     return None
 
 
-def _can_register_platform(user):
+def _can_autocreate(ip_address):
+    return (
+        getattr(settings, 'MIGASFREE_ALLOW_PROJECT_AUTOCREATE', False)
+        and settings.MIGASFREE_AUTOREGISTER
+        and _is_ip_allowed_for_autoregister(ip_address)
+    )
+
+
+def _can_register_platform(user, ip_address):
     """Check if platform can be auto-registered or user has permission."""
-    return settings.MIGASFREE_AUTOREGISTER or (user and user.has_perm('core.add_platform'))
+    is_authorized = bool(user and user.is_authenticated and (user.is_superuser or user.has_perm('core.add_platform')))
+    return is_authorized or _can_autocreate(ip_address)
 
 
-def _can_register_project(user):
+def _can_register_project(user, ip_address):
     """Check if project can be auto-registered or user has permission."""
-    return settings.MIGASFREE_AUTOREGISTER or (user and user.has_perm('core.add_project'))
+    is_authorized = bool(user and user.is_authenticated and (user.is_superuser or user.has_perm('core.add_project')))
+    return is_authorized or _can_autocreate(ip_address)
 
 
 def _can_register_computer(user, project):
     """Check if computer can be registered based on project settings and user permissions."""
     if project.auto_register_computers:
         return True
-    return user and user.has_perm('client.add_computer') and user.has_perm('client.change_computer')
+    return bool(
+        user
+        and user.is_authenticated
+        and (user.is_superuser or (user.has_perm('client.add_computer') and user.has_perm('client.change_computer')))
+    )
 
 
 def register_computer(request, name, uuid, computer, data):
@@ -150,6 +166,8 @@ def register_computer(request, name, uuid, computer, data):
     cmd = 'register_computer'
 
     user = auth.authenticate(username=data.get('username'), password=data.get('password'))
+    client_ip = get_client_ip(request)
+    is_authenticated = bool(user and user.is_authenticated)
 
     platform_name = data.get('platform', 'unknown')
     project_name = data.get('version', data.get('project', 'unknown'))
@@ -164,7 +182,7 @@ def register_computer(request, name, uuid, computer, data):
     # Auto-register platform if needed
     platform_created = False
     if not Platform.objects.filter(name=platform_name).exists():
-        if not _can_register_platform(user):
+        if not _can_register_platform(user, client_ip):
             return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
         Platform.objects.create(name=platform_name)
         platform_created = True
@@ -172,7 +190,9 @@ def register_computer(request, name, uuid, computer, data):
     # Auto-register project if needed
     project_created = False
     if not Project.objects.filter(name=project_name).exists():
-        if not _can_register_project(user):
+        if not _can_register_project(user, client_ip):
+            return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
+        if pms_name not in dict(get_available_pms()):
             return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
 
         platform = Platform.objects.get(name=platform_name)
@@ -189,14 +209,27 @@ def register_computer(request, name, uuid, computer, data):
         # Get project with platform prefetched
         project = Project.objects.select_related('platform').get(name=project_name)
 
-        # Check computer registration permissions
-        if not _can_register_computer(user, project):
+        # Enforce IP allowlist for unauthenticated auto-registration
+        if not is_authenticated and settings.MIGASFREE_AUTOREGISTER and not _is_ip_allowed_for_autoregister(client_ip):
+            return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
+
+        # Check computer registration permissions (against existing computer's project on updates)
+        target_project = computer.project if computer else project
+        if not _can_register_computer(user, target_project):
+            return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
+
+        # Prevent unauthenticated cross-project hijack of existing computers
+        if (
+            computer
+            and computer.project_id != project.id
+            and not (is_authenticated and (user.is_superuser or user.has_perm('client.change_computer')))
+        ):
             return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
 
         # Update or create computer
-        is_computer_changed(computer, name, project, ip_address, uuid)
+        computer = is_computer_changed(computer, name, project, ip_address, uuid)
         if computer:
-            computer.update_identification(name, fqdn, project, uuid, ip_address, get_client_ip(request))
+            computer.update_identification(name, fqdn, project, uuid, ip_address, client_ip)
 
         # Send notifications for new platform/project
         if platform_created:

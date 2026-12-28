@@ -25,6 +25,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from ...app_catalog.models import Policy
 from ...client.messages import add_computer_message, remove_computer_messages
 from ...client.models import FaultDefinition, Synchronization, User
+from ...client.views.public import _is_ip_allowed_for_autoregister
 from ...client.views.safe import is_computer_changed
 from ...core.models import (
     Attribute,
@@ -36,6 +37,7 @@ from ...core.models import (
     Project,
     Property,
 )
+from ...core.pms import get_available_pms
 from ...utils import get_client_ip, remove_duplicates_preserving_order, replace_keys, to_list
 from .. import errmfs
 from .helpers import add_notification_platform, add_notification_project, return_message
@@ -61,12 +63,20 @@ def get_properties(request, name, uuid, computer, data):
     )
 
 
-def _auto_register_platform(platform_name, computer):
-    """Auto-register platform if MIGASFREE_AUTOREGISTER is enabled."""
+def _can_autocreate(ip_address):
+    return (
+        getattr(settings, 'MIGASFREE_ALLOW_PROJECT_AUTOCREATE', False)
+        and settings.MIGASFREE_AUTOREGISTER
+        and _is_ip_allowed_for_autoregister(ip_address)
+    )
+
+
+def _auto_register_platform(platform_name, computer, ip_address=None):
+    """Auto-register platform if MIGASFREE_ALLOW_PROJECT_AUTOCREATE and MIGASFREE_AUTOREGISTER are enabled."""
     if Platform.objects.filter(name=platform_name).exists():
         return None
 
-    if not settings.MIGASFREE_AUTOREGISTER:
+    if not _can_autocreate(ip_address):
         return errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER)
 
     platform = Platform.objects.create(name=platform_name)
@@ -74,12 +84,12 @@ def _auto_register_platform(platform_name, computer):
     return None
 
 
-def _auto_register_project(project_name, platform_name, pms_name, computer):
-    """Auto-register project if MIGASFREE_AUTOREGISTER is enabled."""
+def _auto_register_project(project_name, platform_name, pms_name, computer, ip_address=None):
+    """Auto-register project if MIGASFREE_ALLOW_PROJECT_AUTOCREATE and MIGASFREE_AUTOREGISTER are enabled."""
     if Project.objects.filter(name=project_name).exists():
         return None, None
 
-    if not settings.MIGASFREE_AUTOREGISTER:
+    if not _can_autocreate(ip_address) or pms_name not in dict(get_available_pms()):
         return errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER), None
 
     platform = Platform.objects.get(name=platform_name)
@@ -216,26 +226,30 @@ def upload_computer_info(request, name, uuid, computer, data):
     if pms_name.startswith('apt'):
         pms_name = 'apt'
 
+    forwarded_ip_address = get_client_ip(request)
+
     # Auto register platform
-    error = _auto_register_platform(platform_name, computer)
+    error = _auto_register_platform(platform_name, computer, forwarded_ip_address)
     if error:
         return return_message(cmd, error)
 
     # Auto register project
-    error, _ = _auto_register_project(project_name, platform_name, pms_name, computer)
+    error, _ = _auto_register_project(project_name, platform_name, pms_name, computer, forwarded_ip_address)
     if error:
         return return_message(cmd, error)
 
     try:
         client_attributes = data.get(cmd, {}).get('attributes', {})
         ip_address = computer_info.get('ip', '')
-        forwarded_ip_address = get_client_ip(request)
 
         # Get project with platform pre-loaded
         project = Project.objects.select_related('platform').get(name=project_name)
 
+        if computer and computer.project_id != project.id:
+            return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
+
         # Check for computer changes and update identification
-        is_computer_changed(computer, name, project, ip_address, uuid)
+        computer = is_computer_changed(computer, name, project, ip_address, uuid)
         if computer:
             computer.update_identification(name, fqdn, project, uuid, ip_address, forwarded_ip_address)
 

@@ -1,7 +1,12 @@
-from django.http import HttpRequest
-from django.test import TestCase
+import json
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.http import HttpRequest
+from django.test import TestCase, override_settings
+
+from migasfree.api_v4 import errmfs
 from migasfree.api_v4.api import get_computer, register_computer, upload_computer_info
+from migasfree.api_v4.views.client_api import api_v4
 from migasfree.client.models import Computer
 from migasfree.core.models import Attribute, Platform, Project, Property, UserProfile
 from migasfree.utils import uuid_change_format
@@ -94,8 +99,8 @@ class TestComputerAPI(TestCase):
                 'computer': {
                     'hostname': 'localhost',
                     'ip': '127.0.0.1',
-                    'platform': 'Windows',
-                    'project': 'Windows 10',
+                    'platform': 'Linux',
+                    'project': 'Vitalinux',
                     'user': 'tux',
                     'user_fullname': 'tux',
                 },
@@ -126,10 +131,10 @@ class TestComputerAPI(TestCase):
         computer_name = 'number5'
         data = {
             'username': self.user.username,
-            'password': self.user.password,
+            'password': 'test',
             'platform': platform_name,
             'project': project_name,
-            'pms': 'homebrew',
+            'pms': 'apt',
             'fqdn': f'{computer_name}.domain.com',
             'name': computer_name,
             'uuid': uuid,
@@ -141,3 +146,119 @@ class TestComputerAPI(TestCase):
         self.assertEqual(Platform.objects.filter(name=platform_name).exists(), True)
         self.assertEqual(Project.objects.filter(name=project_name).exists(), True)
         self.assertEqual(Computer.objects.filter(name=computer_name).exists(), True)
+
+    @override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_unauthenticated_cannot_autocreate_project_or_platform(self):
+        request = HttpRequest()
+        request.method = 'POST'
+        data = {
+            'username': '',
+            'password': '',
+            'platform': 'EvilOS',
+            'project': 'EvilProj',
+            'pms': 'apt',
+            'fqdn': 'evil.local',
+            'ip': '192.168.1.50',
+        }
+        resp = register_computer(request, 'evil-pc', '12345678-0000-0000-0000-000000000099', None, data)
+        self.assertEqual(resp['register_computer.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+        self.assertFalse(Platform.objects.filter(name='EvilOS').exists())
+        self.assertFalse(Project.objects.filter(name='EvilProj').exists())
+
+    @override_settings(
+        MIGASFREE_AUTOREGISTER=True,
+        MIGASFREE_ALLOW_PROJECT_AUTOCREATE=True,
+        MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=['10.0.0.0/8'],
+    )
+    def test_unauthenticated_blocked_outside_allowed_networks(self):
+        request = HttpRequest()
+        request.method = 'POST'
+        request.META['REMOTE_ADDR'] = '203.0.113.10'
+        data = {
+            'username': '',
+            'password': '',
+            'platform': 'Linux',
+            'project': 'Vitalinux',
+            'pms': 'apt',
+            'fqdn': 'pc.local',
+            'ip': '203.0.113.10',
+        }
+        resp = register_computer(request, 'outside-pc', '12345678-0000-0000-0000-000000000098', None, data)
+        self.assertEqual(resp['register_computer.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+
+    @override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=True)
+    def test_invalid_pms_rejected_on_project_autocreate(self):
+        request = HttpRequest()
+        request.method = 'POST'
+        data = {
+            'username': '',
+            'password': '',
+            'platform': 'Linux',
+            'project': 'BadPmsProj',
+            'pms': 'invalid-pms',
+            'fqdn': 'pc.local',
+            'ip': '127.0.0.1',
+        }
+        resp = register_computer(request, 'badpms-pc', '12345678-0000-0000-0000-000000000097', None, data)
+        self.assertEqual(resp['register_computer.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+        self.assertFalse(Project.objects.filter(name='BadPmsProj').exists())
+
+    @override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_cross_project_hijack_blocked_in_register_and_sync(self):
+        other_project = Project.objects.create(
+            name='OtherProj',
+            platform=self.computer1.project.platform,
+            pms='apt',
+            architecture='amd64',
+            auto_register_computers=True,
+        )
+        request = HttpRequest()
+        request.method = 'POST'
+        resp_reg = register_computer(
+            request,
+            self.computer1.name,
+            self.computer1.uuid,
+            self.computer1,
+            {'username': '', 'password': '', 'platform': 'Linux', 'project': other_project.name, 'pms': 'apt'},
+        )
+        self.assertEqual(resp_reg['register_computer.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+
+        resp_sync = upload_computer_info(
+            request,
+            self.computer1.name,
+            self.computer1.uuid,
+            self.computer1,
+            {
+                'upload_computer_info': {
+                    'computer': {'platform': 'Linux', 'project': other_project.name, 'user': 'tux'},
+                    'attributes': {},
+                }
+            },
+        )
+        self.assertEqual(resp_sync['upload_computer_info.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+        self.computer1.refresh_from_db()
+        self.assertEqual(self.computer1.project.name, 'Vitalinux')
+
+    @override_settings(MIGASFREE_AUTOREGISTER=False, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_failed_register_logs_failure_not_success(self):
+        request = HttpRequest()
+        request.method = 'POST'
+        request.META['REMOTE_ADDR'] = '127.0.0.1'
+        payload = json.dumps(
+            {
+                'register_computer': {
+                    'username': 'bad\r\nuser',
+                    'password': 'wrong',
+                    'platform': 'NewOS',
+                    'project': 'NewProj',
+                    'pms': 'apt',
+                }
+            }
+        ).encode('utf-8')
+        request.FILES['message'] = SimpleUploadedFile('pc.12345678-0000-0000-0000-000000000077.register_computer', payload)
+        with self.assertLogs('migasfree', level='WARNING') as logs:
+            api_v4(request)
+        joined = '\n'.join(logs.output)
+        self.assertIn('Register failed', joined)
+        self.assertNotIn('Register success', joined)
+        self.assertNotIn('bad\r\nuser', joined)
