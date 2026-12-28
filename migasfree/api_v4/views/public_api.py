@@ -61,7 +61,7 @@ def get_computer_info(request, uuid=None):
         'uuid': computer.uuid,
         'name': computer.__str__(),
         'helpdesk': settings.MIGASFREE_HELP_DESK,
-        'server': request.META.get('HTTP_HOST'),
+        'server': settings.MIGASFREE_FQDN or request.get_host(),
         'tags': [f'{tag.property_att.prefix}-{tag.value}' for tag in computer.tags.all()],
         'available_tags': {},
     }
