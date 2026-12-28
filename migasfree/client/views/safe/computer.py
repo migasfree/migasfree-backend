@@ -52,7 +52,7 @@ from ....utils import (
 )
 from ... import models, serializers, tasks
 from ...messages import add_computer_message
-from .helpers import get_computer, get_user_or_create, is_computer_changed
+from .helpers import get_allowed_computer_tag_ids, get_computer, get_user_or_create, is_computer_changed
 
 logger = logging.getLogger('migasfree')
 
@@ -957,17 +957,26 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         add_computer_message(computer, gettext('Getting tags...'))
 
-        computer_tags_ids = computer.tags.values_list('id', flat=True)
+        computer_tags_ids = list(computer.tags.values_list('id', flat=True))
         tags = claims.get('tags')
         if tags:
-            tag_objs = Attribute.objects.filter_by_prefix_value(tags)
+            tag_objs = Attribute.objects.filter_by_prefix_value(tags).filter(property_att__sort='server')
             if not tag_objs:
                 return Response(self.create_response(gettext('Invalid tags')), status=status.HTTP_400_BAD_REQUEST)
+            allowed_tag_ids = get_allowed_computer_tag_ids(computer)
+            requested_ids = set(tag_objs.values_list('id', flat=True))
+            if requested_ids - allowed_tag_ids:
+                logger.warning(
+                    'Computer %s attempted unauthorized tag self-assignment: %s',
+                    computer.id,
+                    sorted(requested_ids - allowed_tag_ids),
+                )
+                return Response(self.create_response(gettext('Invalid tags')), status=status.HTTP_403_FORBIDDEN)
         else:
             tag_objs = Attribute.objects.none()
 
+        tag_ids = list(tag_objs.values_list('id', flat=True))
         computer.tags.set(tag_objs)
-        tag_ids = tag_objs.values_list('id', flat=True)
 
         old_tags = list(set(computer_tags_ids) - set(tag_ids))
         new_tags = list(set(tag_ids) - set(computer_tags_ids))
@@ -983,30 +992,30 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
             'packages_to_install', 'default_preincluded_packages', 'default_included_packages'
         )
         for packages_to_install, default_preincluded_packages, default_included_packages in pkgs:
-            remove.extend(pkg for pkg in packages_to_install.split('\n') if pkg)
-            remove.extend(pkg for pkg in default_preincluded_packages.split('\n') if pkg)
-            remove.extend(pkg for pkg in default_included_packages.split('\n') if pkg)
+            remove.extend(pkg for pkg in (packages_to_install or '').split('\n') if pkg)
+            remove.extend(pkg for pkg in (default_preincluded_packages or '').split('\n') if pkg)
+            remove.extend(pkg for pkg in (default_included_packages or '').split('\n') if pkg)
 
         pkgs = old_deploys.values_list('packages_to_remove', 'default_excluded_packages')
         for packages_to_remove, default_excluded_packages in pkgs:
-            install.extend(pkg for pkg in packages_to_remove.split('\n') if pkg)
-            install.extend(pkg for pkg in default_excluded_packages.split('\n') if pkg)
+            install.extend(pkg for pkg in (packages_to_remove or '').split('\n') if pkg)
+            install.extend(pkg for pkg in (default_excluded_packages or '').split('\n') if pkg)
 
         # New deploys
         new_deploys = Deployment.available_deployments(computer, new_tags + intersection_tags)
         pkgs = new_deploys.values_list('packages_to_remove', 'default_excluded_packages')
         for packages_to_remove, default_excluded_packages in pkgs:
-            remove.extend(pkg for pkg in packages_to_remove.split('\n') if pkg)
-            remove.extend(pkg for pkg in default_excluded_packages.split('\n') if pkg)
+            remove.extend(pkg for pkg in (packages_to_remove or '').split('\n') if pkg)
+            remove.extend(pkg for pkg in (default_excluded_packages or '').split('\n') if pkg)
 
         pkgs = new_deploys.values_list('packages_to_install', 'default_included_packages')
         for packages_to_install, default_included_packages in pkgs:
-            install.extend(pkg for pkg in packages_to_install.split('\n') if pkg)
-            install.extend(pkg for pkg in default_included_packages.split('\n') if pkg)
+            install.extend(pkg for pkg in (packages_to_install or '').split('\n') if pkg)
+            install.extend(pkg for pkg in (default_included_packages or '').split('\n') if pkg)
 
         pkgs = new_deploys.values_list('default_preincluded_packages', flat=True)
         for default_preincluded_packages in pkgs:
-            preinstall.extend(pkg for pkg in default_preincluded_packages.split('\n') if pkg)
+            preinstall.extend(pkg for pkg in (default_preincluded_packages or '').split('\n') if pkg)
 
         ret = {
             'preinstall': remove_duplicates_preserving_order(preinstall),

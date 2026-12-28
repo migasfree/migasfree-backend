@@ -21,8 +21,10 @@ Helper functions for safe views.
 import logging
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
+from ....core.models import Deployment, Domain
 from ....utils import uuid_change_format
 from ... import models
 
@@ -37,6 +39,37 @@ def get_user_or_create(name, fullname, ip_address=None):
         models.Notification.objects.create(message=msg)
 
     return user
+
+
+def get_allowed_computer_tag_ids(computer):
+    """Return the set of ServerAttribute IDs a computer is allowed to self-assign."""
+    allowed_ids = set(computer.tags.values_list('id', flat=True))
+
+    # Tags of domains currently linked via DMN-* tags on the computer
+    for tag in computer.tags.select_related('property_att').filter(property_att__prefix='DMN'):
+        domain = Domain.objects.filter(name=tag.value.split('.')[0]).first()
+        if domain:
+            allowed_ids.update(t.id for t in domain.get_tags())
+
+    # Tags from enabled deployments in the computer's project
+    allowed_ids.update(
+        Deployment.objects.filter(project_id=computer.project_id, enabled=True)
+        .filter(
+            included_attributes__property_att__sort='server',
+            included_attributes__property_att__enabled=True,
+        )
+        .values_list('included_attributes__id', flat=True)
+    )
+
+    # Tags from domains accessible via sync_attributes
+    sync_attrs = computer.sync_attributes.all()
+    domains = Domain.objects.filter(
+        Q(included_attributes__in=sync_attrs) & ~Q(excluded_attributes__in=sync_attrs)
+    ).distinct()
+    allowed_ids.update(domains.values_list('tags__id', flat=True))
+
+    allowed_ids.discard(None)
+    return allowed_ids
 
 
 # TODO call when computer is updated

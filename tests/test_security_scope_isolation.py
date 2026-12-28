@@ -1,14 +1,20 @@
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Permission
+from django.test import RequestFactory
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from migasfree.api_v4 import errmfs
+from migasfree.api_v4.api.tags import set_computer_tags
 from migasfree.client.models import Computer
+from migasfree.client.views.safe.computer import SafeComputerViewSet
 from migasfree.core.models import (
+    Attribute,
     BasicProperty,
     ClientAttribute,
     Deployment,
+    Domain,
     Package,
     PackageSet,
     Platform,
@@ -299,3 +305,58 @@ class TestScopeIsolationH02(APITestCase):
             self.client.get('/api/v1/token/stats/mgi/build-types/').status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_safe_and_v4_tags_block_unauthorized_self_assignment(self):
+        if not Attribute.objects.filter(pk=1).exists():
+            prop_set = Property.objects.create(prefix='SET', sort='basic', name='Set', enabled=True)
+            Attribute(id=1, property_att=prop_set, value='All Systems').save()
+
+        prop_dmn, _ = Property.objects.get_or_create(prefix='DMN', defaults={'name': 'Domain', 'sort': 'server'})
+        prop_srv = Property.objects.create(prefix='TAG', name='Tag', sort='server', enabled=True)
+        Domain.objects.create(name='SECRET')
+        secret_tag, _ = ServerAttribute.objects.get_or_create(property_att=prop_dmn, value='SECRET')
+        allowed_tag = ServerAttribute.objects.create(property_att=prop_srv, value='allowed')
+        self.deploy_a.included_attributes.add(allowed_tag)
+
+        # v5 safe endpoint
+        view = SafeComputerViewSet()
+        view.project = self.project_a
+        req = RequestFactory().post('/api/v1/safe/computers/tags/')
+        req.data = {'msg': 'dummy', 'project': self.project_a.name}
+        with (
+            patch.object(view, 'get_claims', return_value={'id': self.comp_a.id, 'tags': ['DMN-SECRET']}),
+            patch.object(view, 'create_response', side_effect=lambda d: {'msg': d}),
+        ):
+            resp_evil = view.tags(req)
+        self.assertEqual(resp_evil.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(self.comp_a.tags.filter(id=secret_tag.id).exists())
+
+        with (
+            patch.object(view, 'get_claims', return_value={'id': self.comp_a.id, 'tags': ['TAG-allowed']}),
+            patch.object(view, 'create_response', side_effect=lambda d: {'msg': d}),
+        ):
+            resp_ok = view.tags(req)
+        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+        self.assertTrue(self.comp_a.tags.filter(id=allowed_tag.id).exists())
+
+        # v4 endpoint
+        res_v4_evil = set_computer_tags(
+            req,
+            self.comp_a.name,
+            self.comp_a.uuid,
+            self.comp_a,
+            {'set_computer_tags': {'tags': ['DMN-SECRET']}},
+        )
+        self.assertEqual(
+            res_v4_evil['set_computer_tags.return']['errmfs']['code'],
+            errmfs.USER_DOES_NOT_HAVE_PERMISSION,
+        )
+
+        res_v4_ok = set_computer_tags(
+            req,
+            self.comp_a.name,
+            self.comp_a.uuid,
+            self.comp_a,
+            {'set_computer_tags': {'tags': ['TAG-allowed']}},
+        )
+        self.assertEqual(res_v4_ok['set_computer_tags.return']['errmfs']['code'], errmfs.ALL_OK)

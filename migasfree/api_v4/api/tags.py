@@ -21,6 +21,7 @@ import logging
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q
 
+from ...client.views.safe.helpers import get_allowed_computer_tag_ids
 from ...core.models import Attribute, Deployment, Domain, ServerAttribute
 from ...utils import list_common, list_difference, to_list
 from .. import errmfs
@@ -165,6 +166,14 @@ def set_computer_tags(request, name, uuid, computer, data):
     try:
         # Parse requested tags
         tags_objects, tags_ids = _parse_tags(data['set_computer_tags']['tags'])
+        allowed_tag_ids = get_allowed_computer_tag_ids(computer)
+        if any(tid not in allowed_tag_ids for tid in tags_ids):
+            logger.warning(
+                'Computer %s attempted unauthorized v4 tag self-assignment: %s',
+                computer.id,
+                [tid for tid in tags_ids if tid not in allowed_tag_ids],
+            )
+            return return_message(cmd, errmfs.error(errmfs.USER_DOES_NOT_HAVE_PERMISSION))
         tags_ids.append(all_systems_id)
 
         # Get current computer tags
