@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import Group, Permission
-from django.core.exceptions import SuspiciousFileOperation, ValidationError
+from django.core.exceptions import PermissionDenied, SuspiciousFileOperation, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
 from django.test import TestCase, override_settings
@@ -337,8 +337,8 @@ class TestLowHardeningFixes(TestCase):
             patch.object(SafeSynchronizationView, 'verify_computer_identity'),
             patch.object(SafeSynchronizationView, 'create_response', side_effect=lambda msg: {'msg': msg}),
             patch('migasfree.client.views.safe.transmission.add_computer_message'),
+            patch.object(SafeSynchronizationView, 'project', self.project_a),
         ):
-            SafeSynchronizationView.project = self.project_a
             response = view(request)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -363,15 +363,53 @@ class TestLowHardeningFixes(TestCase):
             ),
             patch.object(SafeComputerViewSet, 'verify_computer_identity'),
             patch.object(SafeComputerViewSet, 'create_response', side_effect=lambda msg: {'msg': msg}),
-            patch('migasfree.client.views.safe.computer.add_computer_message'),
-            patch('migasfree.client.views.safe.computer.is_computer_changed'),
-            patch('migasfree.client.views.safe.computer.get_user_or_create'),
+            patch('migasfree.client.views.safe.computer.add_computer_message') as mock_msg,
+            patch('migasfree.client.views.safe.computer.is_computer_changed') as mock_changed,
+            patch('migasfree.client.views.safe.computer.get_user_or_create') as mock_user,
             patch.object(self.computer.sync_attributes, 'clear') as mock_clear,
+            patch.object(SafeComputerViewSet, 'project', self.project_a),
         ):
-            SafeComputerViewSet.project = self.project_a
             response = view(request)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        mock_msg.assert_not_called()
+        mock_changed.assert_not_called()
+        mock_user.assert_not_called()
+        mock_clear.assert_not_called()
+
+    def test_safe_attributes_verifies_new_uuid_mtls_before_mutating(self):
+        request = self.factory.post('/api/v1/safe/computers/attributes/', {}, format='json')
+        view = SafeComputerViewSet.as_view({'post': 'attributes'})
+
+        with (
+            patch.object(
+                SafeComputerViewSet,
+                'get_claims',
+                return_value={
+                    'id': self.computer.id,
+                    'name': self.computer.name,
+                    'ip_address': '127.0.0.1',
+                    'uuid': '99999999-9999-9999-9999-999999999999',
+                    'sync_user': 'testuser',
+                    'sync_fullname': 'Test User',
+                    'sync_attributes': {},
+                },
+            ),
+            patch.object(SafeComputerViewSet, 'verify_computer_identity'),
+            patch.object(SafeComputerViewSet, 'verify_mtls_identity', side_effect=PermissionDenied('bad cert')),
+            patch.object(SafeComputerViewSet, 'create_response', side_effect=lambda msg: {'msg': msg}),
+            patch('migasfree.client.views.safe.computer.add_computer_message') as mock_msg,
+            patch('migasfree.client.views.safe.computer.is_computer_changed') as mock_changed,
+            patch('migasfree.client.views.safe.computer.get_user_or_create') as mock_user,
+            patch.object(self.computer.sync_attributes, 'clear') as mock_clear,
+            patch.object(SafeComputerViewSet, 'project', self.project_a),
+        ):
+            response = view(request)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        mock_msg.assert_not_called()
+        mock_changed.assert_not_called()
+        mock_user.assert_not_called()
         mock_clear.assert_not_called()
 
     def test_empty_slug_rejected_on_project_store_and_deployment(self):

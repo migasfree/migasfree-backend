@@ -308,16 +308,20 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
         self.verify_computer_identity(request, computer)
 
-        add_computer_message(computer, gettext('Getting attributes...'))
-
-        is_computer_changed(computer, claims.get('name'), self.project, claims.get('ip_address'), claims.get('uuid'))
-
-        user = get_user_or_create(claims.get('sync_user'), claims.get('sync_fullname'), claims.get('ip_address'))
-        user.update_fullname(claims.get('sync_fullname'))
-
         sync_attributes = claims.get('sync_attributes')
         if not isinstance(sync_attributes, dict):
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
+
+        new_uuid = claims.get('uuid')
+        if new_uuid and new_uuid != computer.uuid:
+            self.verify_mtls_identity(request, new_uuid)
+
+        add_computer_message(computer, gettext('Getting attributes...'))
+
+        is_computer_changed(computer, claims.get('name'), self.project, claims.get('ip_address'), new_uuid)
+
+        user = get_user_or_create(claims.get('sync_user'), claims.get('sync_fullname'), claims.get('ip_address'))
+        user.update_fullname(claims.get('sync_fullname'))
 
         computer.sync_attributes.clear()
 
@@ -348,10 +352,6 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         # attribute sets
         computer.sync_attributes.add(*AttributeSet.process(computer.get_all_attributes()))
-
-        new_uuid = claims.get('uuid')
-        if new_uuid and new_uuid != computer.uuid:
-            self.verify_mtls_identity(request, new_uuid)
 
         models.Computer.objects.filter(pk=computer.pk).update(
             uuid=new_uuid,
