@@ -18,17 +18,16 @@ import hashlib
 import logging
 import os
 import re
-import shutil
 import ssl
 import tempfile
 from mimetypes import guess_type
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
-from wsgiref.util import FileWrapper
 
 from django.conf import settings
-from django.http import HttpResponse, StreamingHttpResponse
+from django.core.cache import cache
+from django.http import FileResponse, HttpResponse, StreamingHttpResponse
 from django.utils.html import escape
 from django.utils.translation import gettext as _
 from rest_framework import status
@@ -76,15 +75,25 @@ class RangeFileWrapper:
         return data
 
 
+DEFAULT_CHUNK_SIZE = 8192
+SOURCE_NOTIFICATION_COOLDOWN_SECONDS = 300
+REMOTE_FETCH_TIMEOUT = 30
+MAX_REDIRECTS = 3
+
+
 def add_notification_get_source_file(error, deployment, resource, remote, from_):
+    digest = hashlib.sha256(f'{deployment.id}:{resource}:{error}'.encode()).hexdigest()
+    cache_key = f'migasfree:src_notify:{digest}'
+    try:
+        if not cache.add(cache_key, 1, timeout=SOURCE_NOTIFICATION_COOLDOWN_SECONDS):
+            return
+    except Exception as exc:
+        logger.debug('Notification rate-limit cache unavailable: %s', exc)
+
     Notification.objects.create(
         _('Deployment (external source): [%s], resource: [%s], remote file: [%s], from [%s]. Error: %s')
         % (f'{deployment.name}@{deployment.project.name}', resource, remote, from_, error)
     )
-
-
-REMOTE_FETCH_TIMEOUT = 30
-MAX_REDIRECTS = 3
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -119,20 +128,35 @@ def external_downloads(url, local_file):
     if not is_safe_url(url):
         raise ValueError(f'Unsafe URL blocked: {url}')
 
-    temp_file = os.path.join(
-        settings.MIGASFREE_PUBLIC_DIR, '.external_downloads', hashlib.sha256(local_file.encode('utf-8')).hexdigest()
-    )
-
-    if not os.path.exists(temp_file):
-        os.makedirs(os.path.dirname(temp_file), exist_ok=True)
-        with _safe_urlopen(url) as remote, open(temp_file, 'wb') as out:
-            shutil.copyfileobj(remote, out)
-        os.replace(temp_file, local_file)
+    dest_dir = os.path.dirname(os.path.abspath(local_file))
+    os.makedirs(dest_dir, exist_ok=True)
+    max_size = getattr(settings, 'MAX_FILE_SIZE', 0)
+    total_read = 0
+    tmp_path = None
+    try:
+        with (
+            _safe_urlopen(url) as remote,
+            tempfile.NamedTemporaryFile(mode='wb', dir=dest_dir, delete=False) as out,
+        ):
+            tmp_path = out.name
+            while True:
+                data = remote.read(DEFAULT_CHUNK_SIZE)
+                if not data:
+                    break
+                total_read += len(data)
+                if max_size and total_read > max_size:
+                    raise ValueError('Remote file exceeds maximum allowed size')
+                out.write(data)
+        os.replace(tmp_path, local_file)
+        tmp_path = None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 class SourceFileService:
     @staticmethod
-    async def read_remote_chunks(local_file, remote, chunk_size=8192):
+    async def read_remote_chunks(local_file, remote, chunk_size=DEFAULT_CHUNK_SIZE):
         if not remote:
             raise ValueError('Invalid remote file')
 
@@ -140,10 +164,12 @@ class SourceFileService:
             raise ValueError('Chunk size must be greater than zero')
 
         max_size = getattr(settings, 'MAX_FILE_SIZE', 0)
+        dest_dir = os.path.dirname(os.path.abspath(local_file))
+        os.makedirs(dest_dir, exist_ok=True)
         total_read = 0
         tmp_path = None
         try:
-            with tempfile.NamedTemporaryFile(mode='wb', delete=False) as tmp_file:
+            with tempfile.NamedTemporaryFile(mode='wb', dir=dest_dir, delete=False) as tmp_file:
                 tmp_path = tmp_file.name
                 while True:
                     data = remote.read(chunk_size)
@@ -158,7 +184,7 @@ class SourceFileService:
                     tmp_file.write(data)
                     tmp_file.flush()
 
-            shutil.move(tmp_path, local_file)
+            os.replace(tmp_path, local_file)
             tmp_path = None
         except Exception as e:
             logger.error('Error reading remote file: %s', str(e))
@@ -186,6 +212,14 @@ class SourceFileService:
             return HttpResponse(f'Invalid resource path: {escape(resource)}', status=status.HTTP_400_BAD_REQUEST)
 
         url = urljoin(f'{source.base_url}/', resource)
+        base_parsed = urlparse(source.base_url)
+        target_parsed = urlparse(url)
+        if (target_parsed.scheme, target_parsed.netloc) != (base_parsed.scheme, base_parsed.netloc):
+            error_msg = f'Origin mismatch detected: {escape(url)}'
+            logger.error(error_msg)
+            add_notification_get_source_file(error_msg, source, path, url, client_ip)
+            return HttpResponse('Forbidden: Unsafe URL', status=status.HTTP_403_FORBIDDEN)
+
         logger.debug('get url %s', url)
 
         if not is_safe_url(url):
@@ -196,6 +230,8 @@ class SourceFileService:
 
         os.makedirs(os.path.dirname(file_local), exist_ok=True)
 
+        remote_file = None
+        stream_started = False
         try:
             remote_file = _safe_urlopen(url)
 
@@ -211,11 +247,25 @@ class SourceFileService:
                     f'Error: Failed to get file size {escape(url)}', status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
 
+            max_size = getattr(settings, 'MAX_FILE_SIZE', 0)
+            if max_size:
+                try:
+                    content_length = int(remote_file_size)
+                except ValueError:
+                    return HttpResponse(
+                        'Error: Invalid Content-Length header', status=status.HTTP_502_BAD_GATEWAY
+                    )
+                if content_length > max_size:
+                    return HttpResponse(
+                        'Remote file exceeds maximum allowed size', status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+                    )
+
             response = StreamingHttpResponse(
                 SourceFileService.read_remote_chunks(file_local, remote_file),
                 content_type='application/octet-stream',
             )
             response['X-Content-Type-Options'] = 'nosniff'
+            stream_started = True
 
             return response
         except HTTPError as e:
@@ -229,6 +279,9 @@ class SourceFileService:
             logger.error(error_message)
             add_notification_get_source_file(f'Error: {e!s}', source, path, url, client_ip)
             return HttpResponse('An internal error has occurred', status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        finally:
+            if not stream_started and remote_file is not None and hasattr(remote_file, 'close'):
+                remote_file.close()
 
     @staticmethod
     def handle_file_exists(file_local, request):
@@ -269,15 +322,17 @@ class SourceFileService:
             response['Content-Length'] = str(length)
             response['Content-Range'] = f'bytes {first_byte}-{last_byte}/{size}'
             response['Accept-Ranges'] = 'bytes'
+            response['X-Content-Type-Options'] = 'nosniff'
 
             return response
 
         logger.debug('get local file wrapper %s', file_local)
 
-        f = open(file_local, 'rb')  # noqa: SIM115 - closed by WSGI/ASGI response handler
-        response = HttpResponse(FileWrapper(f), content_type='application/octet-stream')
+        f = open(file_local, 'rb')  # noqa: SIM115 - closed by FileResponse
+        response = FileResponse(f, content_type='application/octet-stream')
         response['Content-Disposition'] = f'attachment; filename="{os.path.basename(file_local)}"'
         response['Content-Length'] = size
         response['Accept-Ranges'] = 'bytes'
+        response['X-Content-Type-Options'] = 'nosniff'
 
         return response

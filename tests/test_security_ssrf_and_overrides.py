@@ -21,7 +21,12 @@ from migasfree.celery_app import app as celery_app
 from migasfree.client.models import Computer, Error, Notification
 from migasfree.core.models import BasicProperty, Deployment, ExternalSource, Platform, Project, UserProfile
 from migasfree.core.serializers.deployment import DeploymentWriteSerializer, ExternalSourceWriteSerializer
-from migasfree.core.services.files import SourceFileService, _safe_urlopen
+from migasfree.core.services.files import (
+    SourceFileService,
+    _safe_urlopen,
+    add_notification_get_source_file,
+    external_downloads,
+)
 from migasfree.core.tasks import remove_orphan_files_from_external_deployments
 from migasfree.mgi.models import Build, Config, Flavour, Release
 from migasfree.mgi.serializers import BuildSerializer
@@ -188,6 +193,7 @@ class TestSafeUrlopenAndSourceFileService(TestCase):
             resp = SourceFileService.handle_file_exists(file_local, factory.get('/'))
             self.assertEqual(resp.status_code, status.HTTP_200_OK)
             self.assertEqual(resp['Content-Disposition'], 'attachment; filename="sample.bin"')
+            self.assertEqual(resp['X-Content-Type-Options'], 'nosniff')
             self.assertEqual(
                 b''.join(resp.streaming_content) if hasattr(resp, 'streaming_content') else resp.content,
                 b'abcdef0123',
@@ -195,6 +201,7 @@ class TestSafeUrlopenAndSourceFileService(TestCase):
 
             range_resp = SourceFileService.handle_file_exists(file_local, factory.get('/', HTTP_RANGE='bytes=2-5'))
             self.assertEqual(range_resp.status_code, status.HTTP_206_PARTIAL_CONTENT)
+            self.assertEqual(range_resp['X-Content-Type-Options'], 'nosniff')
             self.assertEqual(b''.join(range_resp.streaming_content), b'cdef')
 
     @override_settings(MAX_FILE_SIZE=8)
@@ -223,6 +230,55 @@ class TestSafeUrlopenAndSourceFileService(TestCase):
         self.assertEqual(len(created_paths), 1)
         self.assertFalse(os.path.exists(created_paths[0]))
         fake_remote.close.assert_called_once()
+
+    @override_settings(MAX_FILE_SIZE=8)
+    def test_external_downloads_enforces_max_file_size_and_cleans_temp(self):
+        fake_remote = MagicMock()
+        fake_remote.__enter__.return_value = fake_remote
+        fake_remote.read.side_effect = [b'12345', b'67890']
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = os.path.join(tmpdir, 'pkg.deb')
+            with (
+                patch('migasfree.core.services.files.is_safe_url', return_value=True),
+                patch('migasfree.core.services.files._safe_urlopen', return_value=fake_remote),
+                self.assertRaisesRegex(ValueError, 'maximum allowed size'),
+            ):
+                external_downloads('http://example.invalid/pkg.deb', dest)
+
+            self.assertFalse(os.path.exists(dest))
+            self.assertEqual(os.listdir(tmpdir), [])
+
+    @override_settings(MAX_FILE_SIZE=10)
+    def test_handle_file_not_exists_closes_remote_and_checks_size(self):
+        source = MagicMock(id=99, name='ext', base_url='http://example.invalid')
+        source.project.name = 'proj'
+
+        fake_remote = MagicMock()
+        fake_remote.getcode.return_value = status.HTTP_200_OK
+        fake_remote.info.return_value = {'Content-Length': '999'}
+
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch('migasfree.core.services.files.is_safe_url', return_value=True),
+            patch('migasfree.core.services.files._safe_urlopen', return_value=fake_remote),
+        ):
+            resp = SourceFileService.handle_file_not_exists(
+                source, 'Release', os.path.join(tmpdir, 'Release'), '/src/proj/EXTERNAL/ext/Release', '10.0.0.1'
+            )
+
+        self.assertEqual(resp.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        fake_remote.close.assert_called_once()
+
+    def test_add_notification_get_source_file_rate_limits_duplicates(self):
+        cache.clear()
+        source = MagicMock(id=77, name='ext')
+        source.project.name = 'proj'
+
+        before = Notification.objects.count()
+        add_notification_get_source_file('HTTP Error: 404', source, '/src/a', 'http://example.invalid/a', '10.0.0.1')
+        add_notification_get_source_file('HTTP Error: 404', source, '/src/a', 'http://example.invalid/a', '10.0.0.1')
+        self.assertEqual(Notification.objects.count(), before + 1)
 
 
 class TestGetClientIpProxyHardening(TestCase):
