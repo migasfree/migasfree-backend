@@ -176,9 +176,6 @@ class SafeHardwareViewSet(SafeConnectionMixin, viewsets.ViewSet):
         if not isinstance(hw_data, dict) or not hw_data:
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
-        Node.objects.filter(computer=computer).delete()
         tasks.save_computer_hardware.delay(computer.id, hw_data)
-        computer.update_last_hardware_capture()
-        computer.update_hardware_resume()
 
         return Response(self.create_response(gettext('Data received')), status=status.HTTP_200_OK)

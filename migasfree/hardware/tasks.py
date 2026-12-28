@@ -17,6 +17,7 @@
 import logging
 
 from celery import shared_task
+from django.db import transaction
 
 from ..client.models import Computer
 from .models import Capability, Configuration, LogicalName, Node
@@ -24,6 +25,8 @@ from .models import Capability, Configuration, LogicalName, Node
 logger = logging.getLogger('celery')
 
 MAXINT = 9223372036854775807  # sys.maxint = (2**63) - 1
+MAX_HARDWARE_DEPTH = 32
+MAX_HARDWARE_NODES = 5000
 
 
 def _normalize_size(size):
@@ -55,6 +58,13 @@ def _collect_hardware_nodes(computer, node_data, parent_id=None, level=1, nodes=
     if related_data is None:
         related_data = []
 
+    if level > MAX_HARDWARE_DEPTH:
+        raise ValueError(f'Hardware tree depth exceeds maximum allowed ({MAX_HARDWARE_DEPTH})')
+    if len(nodes) >= MAX_HARDWARE_NODES:
+        raise ValueError(f'Hardware node count exceeds maximum allowed ({MAX_HARDWARE_NODES})')
+    if not isinstance(node_data, dict):
+        return nodes, related_data
+
     current_index = len(nodes)
 
     node = Node(
@@ -84,21 +94,21 @@ def _collect_hardware_nodes(computer, node_data, parent_id=None, level=1, nodes=
     nodes.append(node)
 
     # Collect related data
-    for key in node_data:
-        if key == 'children':
-            for child in node_data[key]:
+    for key, value in node_data.items():
+        if key == 'children' and isinstance(value, list):
+            for child in value:
                 _collect_hardware_nodes(computer, child, current_index, level + 1, nodes, related_data)
-        elif key == 'capabilities':
-            for name, description in node_data[key].items():
+        elif key == 'capabilities' and isinstance(value, dict):
+            for name, description in value.items():
                 related_data.append((current_index, 'capability', {'name': name, 'description': description}))
-        elif key == 'configuration':
-            for name, value in node_data[key].items():
-                related_data.append((current_index, 'configuration', {'name': name, 'value': value}))
+        elif key == 'configuration' and isinstance(value, dict):
+            for name, cfg_value in value.items():
+                related_data.append((current_index, 'configuration', {'name': name, 'value': cfg_value}))
         elif key == 'logicalname':
-            if isinstance(node_data[key], str):
-                related_data.append((current_index, 'logicalname', {'name': node_data[key]}))
-            else:
-                for name in node_data[key]:
+            if isinstance(value, str):
+                related_data.append((current_index, 'logicalname', {'name': value}))
+            elif isinstance(value, list):
+                for name in value:
                     related_data.append((current_index, 'logicalname', {'name': name}))
 
     return nodes, related_data
@@ -129,7 +139,7 @@ def save_computer_hardware(computer_id, node_data, parent=None, level=1):
         computer.update_last_hardware_capture()
         return
 
-    # Phase 2: Bulk create nodes in levels to resolve parent references
+    # Phase 2: Atomically replace existing nodes and bulk create new ones
     # Group nodes by level to ensure parents are created before children
     levels = {}
     for idx, node in enumerate(nodes):
@@ -138,47 +148,50 @@ def save_computer_hardware(computer_id, node_data, parent=None, level=1):
     # Map from temporary index to actual DB object
     index_to_node = {}
 
-    for level_num in sorted(levels.keys()):
-        level_nodes = levels[level_num]
+    with transaction.atomic():
+        Node.objects.filter(computer=computer).delete()
 
-        # Set parent_id from previously created nodes
-        for _, node in level_nodes:
-            parent_index = node._temp_parent_index
-            if parent_index is not None and parent_index in index_to_node:
-                node.parent = index_to_node[parent_index]
-            delattr(node, '_temp_parent_index')
+        for level_num in sorted(levels.keys()):
+            level_nodes = levels[level_num]
 
-        # Bulk create this level's nodes
-        nodes_to_create = [node for _, node in level_nodes]
-        created_nodes = Node.objects.bulk_create(nodes_to_create)
+            # Set parent_id from previously created nodes
+            for _, node in level_nodes:
+                parent_index = node._temp_parent_index
+                if parent_index is not None and parent_index in index_to_node:
+                    node.parent = index_to_node[parent_index]
+                delattr(node, '_temp_parent_index')
 
-        # Map indices to created nodes
-        for (idx, _), created_node in zip(level_nodes, created_nodes, strict=False):
-            index_to_node[idx] = created_node
+            # Bulk create this level's nodes
+            nodes_to_create = [node for _, node in level_nodes]
+            created_nodes = Node.objects.bulk_create(nodes_to_create)
 
-    # Phase 3: Bulk create related objects
-    capabilities = []
-    configurations = []
-    logical_names = []
+            # Map indices to created nodes
+            for (idx, _), created_node in zip(level_nodes, created_nodes, strict=False):
+                index_to_node[idx] = created_node
 
-    for node_index, obj_type, data in related_data:
-        node = index_to_node.get(node_index)
-        if node is None:
-            continue
+        # Phase 3: Bulk create related objects
+        capabilities = []
+        configurations = []
+        logical_names = []
 
-        if obj_type == 'capability':
-            capabilities.append(Capability(node=node, name=data['name'], description=data.get('description')))
-        elif obj_type == 'configuration':
-            configurations.append(Configuration(node=node, name=data['name'], value=data.get('value')))
-        elif obj_type == 'logicalname':
-            logical_names.append(LogicalName(node=node, name=data['name']))
+        for node_index, obj_type, data in related_data:
+            node = index_to_node.get(node_index)
+            if node is None:
+                continue
 
-    if capabilities:
-        Capability.objects.bulk_create(capabilities, ignore_conflicts=True)
-    if configurations:
-        Configuration.objects.bulk_create(configurations, ignore_conflicts=True)
-    if logical_names:
-        LogicalName.objects.bulk_create(logical_names, ignore_conflicts=True)
+            if obj_type == 'capability':
+                capabilities.append(Capability(node=node, name=data['name'], description=data.get('description')))
+            elif obj_type == 'configuration':
+                configurations.append(Configuration(node=node, name=data['name'], value=data.get('value')))
+            elif obj_type == 'logicalname':
+                logical_names.append(LogicalName(node=node, name=data['name']))
+
+        if capabilities:
+            Capability.objects.bulk_create(capabilities, ignore_conflicts=True)
+        if configurations:
+            Configuration.objects.bulk_create(configurations, ignore_conflicts=True)
+        if logical_names:
+            LogicalName.objects.bulk_create(logical_names, ignore_conflicts=True)
 
     computer.update_hardware_resume()
     computer.update_last_hardware_capture()

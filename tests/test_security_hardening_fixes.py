@@ -38,6 +38,8 @@ from migasfree.core.views.public import GetSourceFileView
 from migasfree.core.views.safe import PMS_TASK_TIMEOUT_SECONDS, SafePackageViewSet
 from migasfree.core.views.token.packages import PackageSetViewSet
 from migasfree.core.views.token.users import UserProfileViewSet
+from migasfree.hardware.models import Node
+from migasfree.hardware.tasks import MAX_HARDWARE_DEPTH, _collect_hardware_nodes, save_computer_hardware
 from migasfree.hardware.views import SafeHardwareViewSet
 from migasfree.stats.tasks import add_finished_schedule_deployments
 
@@ -411,6 +413,24 @@ class TestLowHardeningFixes(TestCase):
         mock_changed.assert_not_called()
         mock_user.assert_not_called()
         mock_clear.assert_not_called()
+
+    def test_hardware_depth_limit_preserves_existing_nodes(self):
+        existing = Node(computer=self.computer, level=1, name='root')
+        existing.save()
+        deep = {'id': 'n0'}
+        cur = deep
+        for i in range(1, MAX_HARDWARE_DEPTH + 2):
+            nxt = {'id': f'n{i}'}
+            cur['children'] = [nxt]
+            cur = nxt
+
+        with self.assertRaisesRegex(ValueError, 'depth exceeds maximum'):
+            _collect_hardware_nodes(self.computer, deep)
+
+        with self.assertRaisesRegex(ValueError, 'depth exceeds maximum'):
+            save_computer_hardware(self.computer.id, deep)
+
+        self.assertTrue(Node.objects.filter(pk=existing.pk).exists())
 
     def test_empty_slug_rejected_on_project_store_and_deployment(self):
         project = Project(name='!!!', pms='apt', architecture='amd64', platform=self.platform)

@@ -19,7 +19,6 @@
 import logging
 
 from ...client.tasks import update_software_inventory
-from ...hardware.models import Node
 from ...hardware.tasks import save_computer_hardware
 from .. import errmfs
 from .helpers import return_message
@@ -44,15 +43,12 @@ def upload_computer_hardware(request, name, uuid, computer, data):
 
         # Handle list format (take first element)
         if isinstance(hw_data, list):
-            hw_data = hw_data[0]
+            hw_data = hw_data[0] if hw_data else None
+        if not isinstance(hw_data, dict) or not hw_data:
+            logger.warning('Invalid hardware data received for computer %s', computer.id)
+            return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
-        # Clear existing hardware and queue async save
-        Node.objects.filter(computer=computer).delete()
         save_computer_hardware.delay(computer.id, hw_data)
-
-        # Update capture metadata
-        computer.update_last_hardware_capture()
-        computer.update_hardware_resume()
 
         logger.debug('Hardware upload queued for computer %s', computer.id)
         return return_message(cmd, errmfs.ok())
