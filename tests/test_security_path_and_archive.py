@@ -3,7 +3,7 @@ import json
 import os
 import tarfile
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -102,6 +102,44 @@ class TestPackageAndValidatorPaths(TestCase):
                 pms_tasks.remove_repository_metadata(
                     {'project': {'slug': project.slug, 'pms': 'apt'}, 'slug': '../../escape'}
                 )
+
+    def test_create_repository_metadata_preserves_live_repo_on_failure_and_cleans_redis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live_dir = os.path.join(tmp, 'p', 'repos', 'dists', 'd')
+            os.makedirs(live_dir)
+            marker = os.path.join(live_dir, 'Release')
+            with open(marker, 'w', encoding='utf-8') as f:
+                f.write('live-release')
+
+            mock_pms = MagicMock()
+            mock_pms.relative_path = 'repos/dists'
+            mock_pms.components = 'PKGS'
+            mock_pms.create_repository.return_value = (1, '', 'sign failed')
+
+            mock_redis = MagicMock()
+            mock_redis.set.return_value = True
+
+            payload = {
+                'id': 42,
+                'name': 'd',
+                'slug': 'd',
+                'project': {'name': 'p', 'slug': 'p', 'pms': 'apt', 'architecture': 'amd64'},
+                'available_packages': [],
+            }
+            with (
+                patch.object(pms_tasks, 'MIGASFREE_PUBLIC_DIR', tmp),
+                patch.object(pms_tasks, 'get_pms', return_value=mock_pms),
+                patch.object(pms_tasks.redis, 'from_url', return_value=mock_redis),
+            ):
+                ret, err, _dep, _proj = pms_tasks.create_repository_metadata.run(payload)
+
+            self.assertEqual(ret, 1)
+            self.assertEqual(err, 'sign failed')
+            with open(marker, encoding='utf-8') as f:
+                self.assertEqual(f.read(), 'live-release')
+            mock_redis.delete.assert_called_with('migasfree:repos:42')
+            mock_redis.srem.assert_called_with('migasfree:watch:repos', 42)
+            mock_redis.close.assert_called_once()
 
     def test_mimetype_validator_uses_temp_file_and_rewinds(self):
         with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_TMP_DIR=tmp):

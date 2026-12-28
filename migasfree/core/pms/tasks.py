@@ -77,62 +77,69 @@ def create_repository_metadata(self, payload):
     con.hset(f'migasfree:repos:{deployment_id}', mapping={'name': deployment['name'], 'project': project['name']})
     con.sadd('migasfree:watch:repos', deployment_id)
 
-    project_slug = sanitize_filename(project['slug'])
-    deployment_slug = sanitize_filename(deployment['slug'])
-    tmp_path = safe_join(
-        MIGASFREE_PUBLIC_DIR,
-        project_slug,
-        MIGASFREE_TMP_TRAILING_PATH,
-        *pms.relative_path.split('/')[1:],
-        deployment_slug,
-    )
-    stores_path = os.path.join(
-        '../' * (len(os.path.join(project_slug, pms.relative_path).split('/')) + 1), MIGASFREE_STORE_TRAILING_PATH
-    )  # IMPORTANT! -> IS RELATIVE
-
-    repository_path = safe_join(MIGASFREE_PUBLIC_DIR, project_slug, pms.relative_path, deployment_slug)
-
-    pkg_tmp_path = safe_join(tmp_path, pms.components)
-    if not os.path.exists(pkg_tmp_path):
-        os.makedirs(pkg_tmp_path)
-
-    # Symlinks for packages
-    for package in deployment['available_packages']:
-        store_slug = sanitize_filename(package['store'].get('slug') or package['store']['name'])
-        symlink(pkg_tmp_path, os.path.join(stores_path, store_slug), package['fullname'])
-
-    # Metadata in TMP
-    logger.info(
-        "Creating repository metadata for deployment: '%s' in project: '%s'", deployment['name'], project['name']
-    )
-
-    ret, output, error = pms.create_repository(path=tmp_path, arch=project['architecture'])
-
-    # Atomically swap TMP into REPOSITORY
-    os.makedirs(os.path.dirname(repository_path), exist_ok=True)
-    backup_path = f'{repository_path}.old'
-    staging_path = f'{repository_path}.new'
-    shutil.rmtree(backup_path, ignore_errors=True)
-    shutil.rmtree(staging_path, ignore_errors=True)
-    shutil.copytree(tmp_path, staging_path, symlinks=True)
-    if os.path.exists(repository_path):
-        os.replace(repository_path, backup_path)
+    tmp_path = None
     try:
-        os.replace(staging_path, repository_path)
-    except Exception:
-        if os.path.exists(backup_path) and not os.path.exists(repository_path):
-            os.replace(backup_path, repository_path)
-        shutil.rmtree(staging_path, ignore_errors=True)
-        raise
-    shutil.rmtree(backup_path, ignore_errors=True)
-    shutil.rmtree(tmp_path)
+        project_slug = sanitize_filename(project['slug'])
+        deployment_slug = sanitize_filename(deployment['slug'])
+        tmp_path = safe_join(
+            MIGASFREE_PUBLIC_DIR,
+            project_slug,
+            MIGASFREE_TMP_TRAILING_PATH,
+            *pms.relative_path.split('/')[1:],
+            deployment_slug,
+        )
+        stores_path = os.path.join(
+            '../' * (len(os.path.join(project_slug, pms.relative_path).split('/')) + 1), MIGASFREE_STORE_TRAILING_PATH
+        )  # IMPORTANT! -> IS RELATIVE
 
-    # REMOVE INFO IN REDIS
-    con.delete(f'migasfree:repos:{deployment_id}')
-    con.srem('migasfree:watch:repos', deployment_id)
-    con.close()
+        repository_path = safe_join(MIGASFREE_PUBLIC_DIR, project_slug, pms.relative_path, deployment_slug)
 
-    return ret, output if ret == 0 else error, deployment['name'], project['name']
+        pkg_tmp_path = safe_join(tmp_path, pms.components)
+        if not os.path.exists(pkg_tmp_path):
+            os.makedirs(pkg_tmp_path)
+
+        # Symlinks for packages
+        for package in deployment['available_packages']:
+            store_slug = sanitize_filename(package['store'].get('slug') or package['store']['name'])
+            symlink(pkg_tmp_path, os.path.join(stores_path, store_slug), package['fullname'])
+
+        # Metadata in TMP
+        logger.info(
+            "Creating repository metadata for deployment: '%s' in project: '%s'", deployment['name'], project['name']
+        )
+
+        ret, output, error = pms.create_repository(path=tmp_path, arch=project['architecture'])
+
+        if ret == 0:
+            # Swap TMP into REPOSITORY on the same filesystem without extra copy
+            os.makedirs(os.path.dirname(repository_path), exist_ok=True)
+            backup_path = f'{repository_path}.old'
+            shutil.rmtree(backup_path, ignore_errors=True)
+            if os.path.exists(repository_path):
+                os.replace(repository_path, backup_path)
+            try:
+                os.replace(tmp_path, repository_path)
+                tmp_path = None
+            except Exception:
+                if os.path.exists(backup_path) and not os.path.exists(repository_path):
+                    os.replace(backup_path, repository_path)
+                raise
+            shutil.rmtree(backup_path, ignore_errors=True)
+        else:
+            logger.error(
+                "Skipping repository swap for deployment '%s' in project '%s': create_repository returned %s",
+                deployment['name'],
+                project['name'],
+                ret,
+            )
+
+        return ret, output if ret == 0 else error, deployment['name'], project['name']
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            shutil.rmtree(tmp_path, ignore_errors=True)
+        con.delete(f'migasfree:repos:{deployment_id}')
+        con.srem('migasfree:watch:repos', deployment_id)
+        con.close()
 
 
 @app.task(time_limit=300, soft_time_limit=270)
