@@ -174,19 +174,26 @@ class TestTunnelConsumerTickets(TransactionTestCase):
             timeout=30,
         )
 
-    def test_ticket_is_single_use_and_quotes_username(self):
+    def test_ticket_is_single_use_and_strips_vnc_user(self):
         self._put_ticket('tok-once', service='vnc')
+        self._put_ticket('tok-ssh', service='ssh')
         mock_upstream = AsyncMock()
         mock_upstream.__aiter__.return_value = iter([])
 
         async def run():
             with patch('migasfree.client.consumers.websockets.connect', new=AsyncMock(return_value=mock_upstream)) as mc:
-                c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=vnc&user=pass%26x%3D1')
+                c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=vnc&user=secret%26x%3D1')
                 ok, _ = await c1.connect()
                 self.assertTrue(ok)
                 called_url = mc.call_args.args[0]
-                self.assertIn('?service=vnc&username=pass%26x%3D1', called_url)
+                self.assertNotIn('username=', called_url)
                 await c1.send_input({'type': 'websocket.disconnect', 'code': 1000})
+
+                c_ssh = _TunnelCommunicator(self.computer.id, 'ticket=tok-ssh&service=ssh&user=admin.user-1')
+                ok_ssh, _ = await c_ssh.connect()
+                self.assertTrue(ok_ssh)
+                self.assertIn('?service=ssh&username=admin.user-1', mc.call_args.args[0])
+                await c_ssh.send_input({'type': 'websocket.disconnect', 'code': 1000})
 
                 c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=vnc')
                 code = await c2.close_code_after_accept()

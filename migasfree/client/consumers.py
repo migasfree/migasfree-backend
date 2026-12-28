@@ -70,7 +70,7 @@ class TunnelConsumer(AsyncWebsocketConsumer):
 
         ticket = query_params.get('ticket', [None])[0]
         service = (query_params.get('service', [''])[0] or '').strip().lower()
-        username = query_params.get('user', [None])[0]
+        username = query_params.get('user', [None])[0] if service == 'ssh' else None
 
         if not ticket or service not in ALLOWED_TUNNEL_SERVICES:
             await self.accept()
