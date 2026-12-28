@@ -50,3 +50,13 @@ class NotificationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSe
             return serializers.NotificationCreateSerializer
 
         return serializers.NotificationSerializer
+
+    def get_queryset(self):
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
+            return models.Notification.objects.none()
+
+        user = self.request.user.userprofile
+        if not user.is_superuser and not user.is_view_all():
+            return models.Notification.objects.none()
+
+        return self.queryset

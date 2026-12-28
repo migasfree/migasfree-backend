@@ -87,7 +87,7 @@ class _CsvExportSpec:
                 names.append(extra_name)
         return names
 
-    def render_csv(self, queryset):
+    def render_csv(self, queryset, user=None):
         headers = self.get_headers()
         buffer = io.StringIO()
         writer = csv.writer(buffer)
@@ -99,7 +99,7 @@ class _CsvExportSpec:
                 if name in self.overrides:
                     val = self.overrides[name](obj)
                 elif name in self.extra:
-                    val = self.extra[name](obj)
+                    val = self.extra[name](obj, user)
                 else:
                     val = _resolve_field_value(obj, name)
                 row.append(_sanitize_csv_cell(val))
@@ -165,8 +165,8 @@ _EXPORT_SPECS = {
         'ClientAttribute',
         export_order=('id', 'property_att', 'prefix', 'value', 'description', 'computers', 'latitude', 'longitude'),
         extra={
-            'computers': lambda obj: obj.total_computers(),
-            'prefix': lambda obj: obj.property_att.prefix,
+            'computers': lambda obj, user=None: obj.total_computers(user=user),
+            'prefix': lambda obj, user=None: obj.property_att.prefix,
         },
     ),
     'clientproperty': _CsvExportSpec(
@@ -193,8 +193,8 @@ _EXPORT_SPECS = {
         'ServerAttribute',
         export_order=('id', 'property_att', 'prefix', 'value', 'description', 'computers', 'latitude', 'longitude'),
         extra={
-            'computers': lambda obj: obj.total_computers(),
-            'prefix': lambda obj: obj.property_att.prefix,
+            'computers': lambda obj, user=None: obj.total_computers(user=user),
+            'prefix': lambda obj, user=None: obj.property_att.prefix,
         },
     ),
     'serverproperty': _CsvExportSpec(
@@ -211,7 +211,7 @@ _EXPORT_SPECS = {
         'device',
         'Device',
         export_order=('id', 'name', 'model', 'connection', 'available_for_attributes', 'data', 'computers'),
-        extra={'computers': lambda obj: obj.total_computers()},
+        extra={'computers': lambda obj, user=None: obj.total_computers(user=user)},
     ),
     'driver': _CsvExportSpec('device', 'Driver'),
     'manufacturer': _CsvExportSpec('device', 'Manufacturer'),
@@ -268,7 +268,7 @@ class ExportViewSet(viewsets.ViewSet):
             new_params.update(request.data)
             request._request.GET = new_params
 
-        csv_data = spec.render_csv(self.filter_queryset(self.get_queryset()))
+        csv_data = spec.render_csv(self.filter_queryset(self.get_queryset()), user=request.user.userprofile)
 
         response = HttpResponse(
             csv_data,

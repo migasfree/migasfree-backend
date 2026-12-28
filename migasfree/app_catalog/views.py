@@ -140,7 +140,7 @@ class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasV
     )
     serializer_class = serializers.PackagesByProjectSerializer
     filterset_class = PackagesByProjectFilter
-    permission_classes = (AuthenticatedReadModelPermissions,)
+    permission_classes = (StrictDjangoModelPermissions,)
     ordering = ('application__id', 'project__name')
 
     def get_serializer_class(self):
@@ -148,6 +148,17 @@ class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasV
             return serializers.PackagesByProjectWriteSerializer
 
         return serializers.PackagesByProjectSerializer
+
+    def get_queryset(self):
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
+            return models.PackagesByProject.objects.none()
+
+        return models.PackagesByProject.objects.scope(self.request.user.userprofile).select_related(
+            'application',
+            'application__category',
+            'project',
+            'project__platform',
+        )
 
 
 @extend_schema(tags=['catalog'])
@@ -179,6 +190,16 @@ class PolicyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
 
         return serializers.PolicySerializer
 
+    def get_queryset(self):
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
+            return models.Policy.objects.none()
+
+        user = self.request.user.userprofile
+        qs = self.queryset
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs
+
 
 @extend_schema(tags=['catalog'])
 class PolicyGroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
@@ -199,3 +220,13 @@ class PolicyGroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
             return serializers.PolicyGroupWriteSerializer
 
         return serializers.PolicyGroupSerializer
+
+    def get_queryset(self):
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
+            return models.PolicyGroup.objects.none()
+
+        user = self.request.user.userprofile
+        qs = self.queryset
+        if not user.is_view_all():
+            qs = qs.filter(included_attributes__in=user.get_attributes()).distinct()
+        return qs

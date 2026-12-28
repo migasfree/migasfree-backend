@@ -185,6 +185,16 @@ class DriverViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
 
         return serializers.DriverSerializer
 
+    def get_queryset(self):
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
+            return Driver.objects.none()
+
+        user = self.request.user.userprofile
+        qs = self.queryset
+        if not user.is_view_all():
+            qs = qs.filter(project__in=user.get_projects())
+        return qs
+
 
 @extend_schema(tags=['devices'])
 @extend_schema(

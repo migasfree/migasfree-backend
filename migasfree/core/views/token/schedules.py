@@ -22,7 +22,7 @@ from rest_framework.decorators import permission_classes
 
 from ....mixins import DatabaseCheckMixin
 from ...filters import ScheduleDelayFilter, ScheduleFilter
-from ...models import Attribute, Schedule, ScheduleDelay
+from ...models import Attribute, Deployment, Schedule, ScheduleDelay
 from ...permissions import StrictDjangoModelPermissions
 from ...serializers import (
     ScheduleDelaySerializer,
@@ -91,7 +91,12 @@ class ScheduleViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
         return ScheduleSerializer
 
     def get_queryset(self):
-        if self.request is None:
+        if self.request is None or not self.request.user or not self.request.user.is_authenticated:
             return Schedule.objects.none()
 
-        return self.queryset.prefetch_related('delays')
+        user = self.request.user.userprofile
+        return Schedule.objects.prefetch_related(
+            'delays',
+            Prefetch('delays__attributes', queryset=Attribute.objects.scope(user)),
+            Prefetch('deployment_set', queryset=Deployment.objects.scope(user)),
+        )

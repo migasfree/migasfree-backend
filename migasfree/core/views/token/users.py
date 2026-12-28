@@ -101,7 +101,7 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
 
         return qs
 
-    @action(methods=['get'], detail=False, url_path='domain-admins')
+    @action(methods=['get'], detail=False, url_path='domain-admins', permission_classes=[IsSuperUser])
     def domain_admins(self, request):
         domain_admin_group = Group.objects.filter(name='Domain Admin').first()
         users = (

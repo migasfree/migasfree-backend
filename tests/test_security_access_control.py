@@ -106,10 +106,15 @@ class TestUserProfileSecurity(APITestCase):
         self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
         self.client.force_authenticate(user=self.other)
         response = self.client.get(reverse('userprofile-domain-admins'))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        admin_rows = [row for row in response.json() if row['id'] == self.admin.pk]
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        resp_admin = self.client.get(reverse('userprofile-domain-admins'))
+        self.assertEqual(resp_admin.status_code, status.HTTP_200_OK)
+        admin_rows = [row for row in resp_admin.json() if row['id'] == self.admin.pk]
         self.assertEqual(len(admin_rows), 1)
-        self.assertEqual(admin_rows[0]['token'], '')
+        # Serializer still fails closed without request context
+        self.assertEqual(UserProfileSerializer(self.admin).data['token'], '')
 
     def test_get_token_fails_closed_without_request_context(self):
         Token.objects.get_or_create(user=self.admin)
