@@ -167,17 +167,13 @@ def unwrap(data, decrypt_key, verify_key):
         if not isinstance(jwt, dict) or 'sign' not in jwt or 'data' not in jwt:
             return gettext('Invalid Data')
     except (JWException, ValueError, TypeError, KeyError) as e:
-        logger.debug('exception: %s', str(e))
-        logger.debug('data: %s', data)
-        logger.debug('decrypt key: %s', decrypt_key)
+        logger.debug('unwrap decrypt exception: %s', str(e))
         return gettext('Invalid Data')
 
     try:
         jws_token = verify(jwt['sign'], verify_key)
     except (JWException, ValueError, TypeError) as e:
-        logger.debug('exception: %s', str(e))
-        logger.debug('sign: %s', jwt.get('sign'))
-        logger.debug('verify key: %s', verify_key)
+        logger.debug('unwrap verify exception: %s', str(e))
         return gettext('Invalid Signature')
 
     if not jws_token:
@@ -243,7 +239,8 @@ def gpg_get_key(name):
         os.chmod(gpg_agent_conf, 0o600)
 
     if not os.path.exists(public_key):
-        os.environ['GNUPGHOME'] = gpg_home
+        gpg_env = os.environ.copy()
+        gpg_env['GNUPGHOME'] = gpg_home
 
         key_params = f"""
 Key-Type: RSA
@@ -254,10 +251,10 @@ Expire-Date: 0
 """
 
         command = ['gpg', '--batch', '--generate-key', '--pinentry-mode', 'loopback', '--passphrase', '']
-        subprocess.run(command, input=key_params, text=True, capture_output=True, check=True)
+        subprocess.run(command, input=key_params, text=True, capture_output=True, check=True, env=gpg_env)
 
         command = ['gpg', '--list-keys', name]
-        output = subprocess.check_output(command, text=True)
+        output = subprocess.check_output(command, text=True, env=gpg_env)
         fingerprint = output.split('\n')[1].split('/')[-1].strip()
 
         # sign the key's UserID with SHA256
@@ -275,6 +272,7 @@ Expire-Date: 0
                 fingerprint,
             ],
             check=True,
+            env=gpg_env,
         )
 
         # export and save public key
@@ -282,6 +280,7 @@ Expire-Date: 0
             ['gpg', '--armor', '--export', fingerprint],
             capture_output=True,
             check=True,
+            env=gpg_env,
         )
         write_file(public_key, result.stdout)
         os.chmod(public_key, 0o600)
@@ -291,6 +290,7 @@ Expire-Date: 0
             ['gpg', '--armor', '--export-secret-key', fingerprint],
             capture_output=True,
             check=True,
+            env=gpg_env,
         )
         write_file(private_key, result.stdout)
         os.chmod(private_key, 0o600)

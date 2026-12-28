@@ -35,7 +35,9 @@ def secret_key(path):
             ]
         )
 
-        with open(filename, 'w', encoding='utf-8') as outfile:
+        fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as outfile:
             outfile.write(key)
+        os.chmod(filename, 0o600)
 
     return key
