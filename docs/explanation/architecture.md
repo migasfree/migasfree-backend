@@ -51,7 +51,7 @@ graph TB
 
 ## Technology Stack
 
-- **Python**: 3.10+
+- **Python**: 3.12+
 - **Django**: 5.2+
 - **Django REST Framework**: 3.16+
 - **Database**: PostgreSQL (via psycopg2)
