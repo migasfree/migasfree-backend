@@ -192,6 +192,21 @@ class TestUserProfileSecurity(APITestCase):
         for field in ('username', 'is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions', 'domains'):
             self.assertTrue(form.base_fields[field].disabled, f'{field} should be disabled')
 
+    def test_save_preserves_unusable_password_and_hashes_plaintext(self):
+        self.other.set_unusable_password()
+        self.other.save()
+        self.other.refresh_from_db()
+        self.assertFalse(self.other.has_usable_password())
+
+        empty_user = UserProfile.objects.create(username='r2_empty_pw', email='empty@example.com', password='')
+        self.assertFalse(empty_user.has_usable_password())
+
+        plain_user = UserProfile.objects.create(
+            username='r2_plain_pw', email='plain@example.com', password='StrongPassword!99'
+        )
+        self.assertTrue(plain_user.has_usable_password())
+        self.assertTrue(plain_user.check_password('StrongPassword!99'))
+
 
 class TestMessageViewSetPermissions(APITestCase):
     def setUp(self):

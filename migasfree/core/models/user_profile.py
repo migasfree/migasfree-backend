@@ -224,10 +224,13 @@ class UserProfile(UserSystem, MigasLink):
         self.save()
 
     def save(self, *args, **kwargs):
-        try:
-            identify_hasher(self.password)
-        except (ValueError, TypeError):
-            super().set_password(self.password)
+        if not self.password:
+            super().set_unusable_password()
+        elif not self.password.startswith('!'):
+            try:
+                identify_hasher(self.password)
+            except (ValueError, TypeError):
+                super().set_password(self.password)
 
         super().save(*args, **kwargs)
 
