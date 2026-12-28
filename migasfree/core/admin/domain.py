@@ -23,7 +23,7 @@ from django.db.models import Prefetch
 from django.utils.translation import gettext_lazy as _
 
 from ..forms import DomainForm, ScopeForm
-from ..models import Attribute, Domain, Scope, UserProfile
+from ..models import Attribute, Domain, Scope
 
 
 @admin.register(Scope)
@@ -101,9 +101,3 @@ class DomainAdmin(admin.ModelAdmin):
             },
         ),
     )
-
-    def get_queryset(self, request):
-        user_profile = UserProfile.objects.get(id=request.user.id)
-        user_profile.update_scope(0)
-
-        return super().get_queryset(request)

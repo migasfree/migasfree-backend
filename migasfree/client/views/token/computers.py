@@ -160,7 +160,12 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
         """
         computer = self.get_object()
 
-        if request.method == 'DELETE' and request.user.is_superuser:
+        if request.method == 'DELETE':
+            if not request.user.is_superuser:
+                return Response(
+                    {'detail': _('You do not have permission to perform this action.')},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             computer.packagehistory_set.filter(uninstall_date__isnull=True, package__project=computer.project).delete()
 
         data = list(
@@ -191,7 +196,12 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
         """
         computer = self.get_object()
 
-        if request.method == 'DELETE' and request.user.is_superuser:
+        if request.method == 'DELETE':
+            if not request.user.is_superuser:
+                return Response(
+                    {'detail': _('You do not have permission to perform this action.')},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             computer.delete_software_history(request.GET.get('key', None))
 
         return Response(computer.get_software_history(), status=status.HTTP_200_OK)

@@ -213,8 +213,8 @@ class UserProfile(UserSystem, MigasLink):
 
     def is_domain_admin(self):
         if not self.is_superuser:
-            domain_admin = Group.objects.get(name='Domain Admin')
-            if domain_admin in self.groups.all():
+            domain_admin = Group.objects.filter(name='Domain Admin').first()
+            if domain_admin and domain_admin in self.groups.all():
                 return True
 
         return False

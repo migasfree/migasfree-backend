@@ -103,8 +103,14 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
 
     @action(methods=['get'], detail=False, url_path='domain-admins')
     def domain_admins(self, request):
+        domain_admin_group = Group.objects.filter(name='Domain Admin').first()
+        users = (
+            UserProfile.objects.filter(groups=domain_admin_group).order_by('username')
+            if domain_admin_group
+            else UserProfile.objects.none()
+        )
         serializer = UserProfileSerializer(
-            UserProfile.objects.filter(groups__in=[Group.objects.get(name='Domain Admin')]).order_by('username'),
+            users,
             many=True,
             context={'request': request},
         )

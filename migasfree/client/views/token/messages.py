@@ -146,7 +146,12 @@ class MessageViewSet(viewsets.ViewSet):
         ]
     )
     def destroy(self, request, pk=None):
-        remove_computer_messages(int(pk))
+        try:
+            computer_id = int(pk)
+        except (TypeError, ValueError):
+            return Response(status=status.HTTP_400_BAD_REQUEST)
+
+        remove_computer_messages(computer_id)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

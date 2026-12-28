@@ -172,7 +172,9 @@ class SafeHardwareViewSet(SafeConnectionMixin, viewsets.ViewSet):
 
         hw_data = claims.get('hardware')
         if isinstance(hw_data, list):
-            hw_data = hw_data[0]
+            hw_data = hw_data[0] if hw_data else None
+        if not isinstance(hw_data, dict) or not hw_data:
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
         Node.objects.filter(computer=computer).delete()
         tasks.save_computer_hardware.delay(computer.id, hw_data)

@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+import contextlib
 import logging
 import os
 import time
@@ -28,7 +29,7 @@ from rest_framework.decorators import action, permission_classes, throttle_class
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from ...utils import get_proxied_ip_address, safe_join
+from ...utils import get_client_ip, safe_join
 from ..models import ExternalSource, Project
 from ..pms import get_available_pms, get_pms
 from ..services.files import SourceFileService
@@ -188,11 +189,12 @@ class GetSourceFileView(views.APIView):
             and os.path.exists(file_local)
             and (source.expire <= 0 or time.time() - os.path.getmtime(file_local) > source.expire * 60)
         ):
-            os.remove(file_local)  # expired metadata
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(file_local)  # expired metadata
 
         if not os.path.exists(file_local) or os.path.getsize(file_local) == 0:
             return SourceFileService.handle_file_not_exists(
-                source, resource, file_local, path, get_proxied_ip_address(request)
+                source, resource, file_local, path, get_client_ip(request)
             )
 
         return SourceFileService.handle_file_exists(file_local, request)

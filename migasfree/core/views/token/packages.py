@@ -299,21 +299,32 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
     def create(self, request, *args, **kwargs):
         files = request.data.getlist('files')
         if files:
-            project_id = request.data.get('project', 0)
-            store_id = request.data.get('store', 0)
+            try:
+                project_id = int(request.data.get('project', 0))
+                store_id = int(request.data.get('store', 0))
+            except (TypeError, ValueError):
+                return Response(
+                    {'detail': gettext('Invalid project or store ID.')},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             user = request.user.userprofile
             project = get_object_or_404(Project.objects.scope(user), id=project_id)
             store = get_object_or_404(Store.objects.scope(user), id=store_id)
 
-            if project and store:
-                packages = request.data.getlist('packages', [])
-                packages = list(filter(None, packages))
-                upload_packages = self._upload_packages(project, store, files)
-                if isinstance(upload_packages, dict):
-                    return Response(upload_packages, status=status.HTTP_400_BAD_REQUEST)
-                packages.extend(upload_packages)
-                request.data.setlist('packages', packages)
+            if store.project_id != project.id:
+                return Response(
+                    {'detail': gettext('Store does not belong to the specified project.')},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            packages = request.data.getlist('packages', [])
+            packages = list(filter(None, packages))
+            upload_packages = self._upload_packages(project, store, files)
+            if isinstance(upload_packages, dict):
+                return Response(upload_packages, status=status.HTTP_400_BAD_REQUEST)
+            packages.extend(upload_packages)
+            request.data.setlist('packages', packages)
 
         return super().create(request, *args, **kwargs)
 
@@ -349,14 +360,22 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if pset.project_id == int(project_id):
+        try:
+            target_project_id = int(project_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': gettext('Invalid project ID.')},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if pset.project_id == target_project_id:
             return Response(
                 {'detail': gettext('Source and destination project must be different.')},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            target = Project.objects.scope(request.user.userprofile).get(pk=project_id)
+            target = Project.objects.scope(request.user.userprofile).get(pk=target_project_id)
         except Project.DoesNotExist:
             return Response(
                 {'detail': gettext('Target project not found.')},

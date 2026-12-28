@@ -17,6 +17,7 @@
 import contextlib
 import os
 
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
@@ -32,6 +33,8 @@ from ..mixins import SafeConnectionMixin
 from ..models import Deployment, Package, PackageSet, Project, Store
 from ..pms import get_available_mimetypes, tasks
 from ..validators import MimetypeValidator
+
+PMS_TASK_TIMEOUT_SECONDS = 15
 
 
 class SafePackagerConnectionMixin(SafeConnectionMixin):
@@ -64,10 +67,13 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         name, version, architecture = Package.normalized_name(_file.name)
         if not name:
             package_path = save_tempfile(_file)
-            response = tasks.package_metadata.apply_async(
-                kwargs={'pms_name': project.pms, 'package': package_path}, queue=f'pms-{project.pms}'
-            ).get()
-            os.remove(package_path)
+            try:
+                response = tasks.package_metadata.apply_async(
+                    kwargs={'pms_name': project.pms, 'package': package_path}, queue=f'pms-{project.pms}'
+                ).get(timeout=PMS_TASK_TIMEOUT_SECONDS)
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(package_path)
             if response['name']:
                 name = response['name']
                 version = response['version']
@@ -133,7 +139,13 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
 
         if claims.get('is_package'):
             package = Package.objects.filter(fullname=_file.name, project=project).first()
-            name, version, architecture = self.get_package_data(_file, project)
+            try:
+                name, version, architecture = self.get_package_data(_file, project)
+            except (TimeoutError, CeleryTimeoutError):
+                return Response(
+                    self.create_response(gettext('Package inspection timed out')),
+                    status=status.HTTP_504_GATEWAY_TIMEOUT,
+                )
             if package:
                 package.update_store(store)
                 if name and version and architecture:
@@ -226,7 +238,13 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         Package.handle_uploaded_file(_file, target, allowed_base=Store.path(project.slug, store.slug))
 
         package = Package.objects.filter(fullname=_file.name, project=project).first()
-        name, version, architecture = self.get_package_data(_file, project)
+        try:
+            name, version, architecture = self.get_package_data(_file, project)
+        except (TimeoutError, CeleryTimeoutError):
+            return Response(
+                self.create_response(gettext('Package inspection timed out')),
+                status=status.HTTP_504_GATEWAY_TIMEOUT,
+            )
         if package:
             package.update_store(store)
             if name and version and architecture:
