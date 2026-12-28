@@ -30,7 +30,7 @@ from migasfree.core.models import (
 from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, StatsConsumer
 
 
-class TestP0UserProfileSecurity(APITestCase):
+class TestUserProfileSecurity(APITestCase):
     def setUp(self):
         self.admin = UserProfile.objects.create(
             username='p0_admin', email='admin@example.com', password='StrongPassword!99', is_superuser=True
@@ -96,7 +96,7 @@ class TestP0UserProfileSecurity(APITestCase):
         self.assertFalse(self.other.is_superuser)
 
 
-class TestP0MessageViewSetPermissions(APITestCase):
+class TestMessageViewSetPermissions(APITestCase):
     def setUp(self):
         self.admin = UserProfile.objects.create(
             username='msg_admin', email='admin@example.com', password='StrongPassword!99', is_superuser=True
@@ -123,7 +123,7 @@ class TestP0MessageViewSetPermissions(APITestCase):
         )
 
 
-class TestP0AppCatalogPermissions(APITestCase):
+class TestAppCatalogPermissions(APITestCase):
     def setUp(self):
         self.play_user = UserProfile.objects.create(
             username='play_user', email='play@example.com', password='StrongPassword!99', is_staff=False
@@ -161,7 +161,7 @@ class TestP0AppCatalogPermissions(APITestCase):
         )
 
 
-class TestP0CheckScopeAndAdminXSS(TestCase):
+class TestCheckScopeAndAdminXSS(TestCase):
     def setUp(self):
         self.platform = Platform.objects.create(name='XSSLinux')
         self.project = Project.objects.create(name='XSSProj', pms='apt', architecture='amd64', platform=self.platform)
@@ -200,7 +200,7 @@ class TestP0CheckScopeAndAdminXSS(TestCase):
         user.check_scope(self.computer.pk)
 
 
-class TestP0ProjectKeysAutocreate(TestCase):
+class TestProjectKeysAutocreate(TestCase):
     def setUp(self):
         cache.clear()
         self.platform = Platform.objects.create(name='PKLinux')
@@ -283,7 +283,7 @@ class TestP0ProjectKeysAutocreate(TestCase):
         self.assertTrue(Project.objects.filter(name='authorized-new-proj').exists())
 
 
-class TestP0GraphQLAuth(TestCase):
+class TestGraphQLAuth(TestCase):
     def setUp(self):
         self.user = UserProfile.objects.create(
             username='gql_admin', email='gql@example.com', password='StrongPassword!99', is_superuser=True
@@ -324,7 +324,7 @@ class TestP0GraphQLAuth(TestCase):
         self.assertIn('errors', response.json())
 
 
-class TestP0StatsConsumerAuth(TransactionTestCase):
+class TestStatsConsumerAuth(TransactionTestCase):
     def setUp(self):
         self.user = UserProfile.objects.create(
             username='ws_user', email='ws@example.com', password='StrongPassword!99', is_active=True

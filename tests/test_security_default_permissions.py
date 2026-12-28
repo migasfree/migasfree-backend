@@ -14,7 +14,7 @@ from migasfree.device.models import Capability, Connection, Device, Logical, Man
 from migasfree.fixtures import configure_default_users
 
 
-class TestWave1DefaultDenyAndStrictPerms(APITestCase):
+class TestDefaultDenyAndStrictPerms(APITestCase):
     def setUp(self):
         BasicProperty.objects.get_or_create(prefix='CID', defaults={'name': 'COMPUTER ID'})
         self.platform = Platform.objects.create(name='W1Linux')
