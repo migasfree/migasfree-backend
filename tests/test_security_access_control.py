@@ -28,7 +28,7 @@ from migasfree.core.models import (
     ServerAttribute,
     UserProfile,
 )
-from migasfree.core.serializers import UserProfileSerializer, UserProfileWriteSerializer
+from migasfree.core.serializers import ScopeWriteSerializer, UserProfileSerializer, UserProfileWriteSerializer
 from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, AUTH_FORBIDDEN_CLOSE_CODE, StatsConsumer
 
 
@@ -182,6 +182,70 @@ class TestUserProfileSecurity(APITestCase):
         self.assertEqual(resp_other.status_code, status.HTTP_400_BAD_REQUEST)
         self.other.refresh_from_db()
         self.assertEqual(self.other.domain_preference_id, d1.pk)
+
+    def test_scope_write_serializer_and_null_domain_scope_blocked(self):
+        d1 = Domain.objects.create(name='R3-S1')
+        d2 = Domain.objects.create(name='R3-S2')
+        prop = Property.objects.create(prefix='R3T', name='R3 Tag', enabled=True, kind='N', sort='server')
+        att_in = ServerAttribute.objects.create(property_att=prop, value='inside')
+        att_out = ServerAttribute.objects.create(property_att=prop, value='outside')
+        d1.included_attributes.add(att_in)
+        d1.tags.add(att_in)
+        d2.included_attributes.add(att_out)
+        self.other.domains.add(d1)
+        self.other.domain_preference = d1
+        self.other.save()
+
+        # Pre-existing null-domain scope cannot be selected by a domain-assigned user
+        null_domain_scope = Scope.objects.create(name='R3 Null Scope', user=self.other, domain=None)
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        resp_null_scope = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': self.other.pk}),
+            {'domain_preference': None, 'scope_preference': null_domain_scope.pk},
+            format='json',
+        )
+        self.assertEqual(resp_null_scope.status_code, status.HTTP_400_BAD_REQUEST)
+
+        req = RequestFactory().post('/api/v1/token/scopes/')
+        req.user = self.other
+
+        # Missing request context fails closed
+        self.assertFalse(ScopeWriteSerializer(data={'name': 'no-ctx'}).is_valid())
+        # Null domain rejected for domain-assigned user
+        s_null_dom = ScopeWriteSerializer(data={'name': 'null-dom', 'domain': None}, context={'request': req})
+        self.assertFalse(s_null_dom.is_valid())
+        self.assertIn('domain', s_null_dom.errors)
+        # Other user rejected
+        s_other_user = ScopeWriteSerializer(
+            data={'name': 'other-user', 'user': self.admin.pk, 'domain': d1.pk},
+            context={'request': req},
+        )
+        self.assertFalse(s_other_user.is_valid())
+        self.assertIn('user', s_other_user.errors)
+        # Out-of-scope domain rejected
+        s_other_dom = ScopeWriteSerializer(
+            data={'name': 'other-dom', 'domain': d2.pk},
+            context={'request': req},
+        )
+        self.assertFalse(s_other_dom.is_valid())
+        self.assertIn('domain', s_other_dom.errors)
+        # Out-of-scope attribute rejected
+        s_out_att = ScopeWriteSerializer(
+            data={'name': 'out-att', 'domain': d1.pk, 'included_attributes': [att_out.pk]},
+            context={'request': req},
+        )
+        self.assertFalse(s_out_att.is_valid())
+        self.assertIn('included_attributes', s_out_att.errors)
+        # Valid scope inside user's domain succeeds and pins user to self
+        s_ok = ScopeWriteSerializer(
+            data={'name': 'valid-scope', 'domain': d1.pk, 'included_attributes': [att_in.pk]},
+            context={'request': req},
+        )
+        self.assertTrue(s_ok.is_valid(), s_ok.errors)
+        created = s_ok.save()
+        self.assertEqual(created.user_id, self.other.pk)
+        self.assertEqual(created.domain_id, d1.pk)
 
     def test_non_superuser_cannot_reset_other_non_superuser_password_and_superuser_rotates_token(self):
         victim = UserProfile.objects.create(

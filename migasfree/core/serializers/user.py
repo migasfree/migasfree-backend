@@ -104,10 +104,9 @@ class UserProfileWriteSerializer(serializers.ModelSerializer):
                         raise serializers.ValidationError(
                             {'scope_preference': _('You cannot select a scope you do not own.')}
                         )
-                    if (
-                        has_domains
-                        and new_scope.domain_id is not None
-                        and not self.instance.domains.filter(pk=new_scope.domain_id).exists()
+                    if has_domains and (
+                        new_scope.domain_id is None
+                        or not self.instance.domains.filter(pk=new_scope.domain_id).exists()
                     ):
                         raise serializers.ValidationError(
                             {'scope_preference': _('You cannot select a scope from a domain you do not belong to.')}

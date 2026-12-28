@@ -18,10 +18,11 @@
 Domain and Scope serializers.
 """
 
+from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from ..models import Domain, Scope
+from ..models import Attribute, Domain, Scope
 from .base import AttributeRepresentationMixin
 from .property import AttributeInfoSerializer
 
@@ -138,6 +139,53 @@ class ScopeSerializer(serializers.ModelSerializer):
 
 
 class ScopeWriteSerializer(AttributeRepresentationMixin, serializers.ModelSerializer):
+    def to_internal_value(self, data):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if (
+            self.instance is None
+            and user
+            and user.is_authenticated
+            and not user.is_superuser
+            and isinstance(data, dict)
+            and data.get('user') is None
+        ):
+            data = data.copy()
+            data['user'] = user.pk
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            raise serializers.ValidationError(_('Authentication required to modify scopes.'))
+
+        if not user.is_superuser:
+            profile = user.userprofile
+            if 'user' in attrs and attrs['user'] is not None and attrs['user'].pk != user.pk:
+                raise serializers.ValidationError({'user': _('You cannot assign a scope to another user.')})
+            attrs['user'] = profile
+
+            has_domains = profile.domains.exists()
+            new_domain = attrs.get('domain', self.instance.domain if self.instance else None)
+            if has_domains and new_domain is None:
+                raise serializers.ValidationError({'domain': _('Users assigned to domains must specify a domain.')})
+            if new_domain is not None and not profile.domains.filter(pk=new_domain.pk).exists():
+                raise serializers.ValidationError({'domain': _('You cannot select a domain you do not belong to.')})
+
+            allowed_att_ids = set(Attribute.objects.scope(profile).values_list('id', flat=True))
+            for field in ('included_attributes', 'excluded_attributes'):
+                if field in attrs:
+                    requested_ids = {att.id for att in attrs[field]}
+                    if requested_ids - allowed_att_ids:
+                        raise serializers.ValidationError(
+                            {field: _('You cannot include attributes outside your scope.')}
+                        )
+        elif self.instance is None and attrs.get('user') is None:
+            raise serializers.ValidationError({'user': _('This field is required.')})
+
+        return super().validate(attrs)
+
     def to_representation(self, obj):
         from .user import UserProfileInfoSerializer
 
@@ -154,3 +202,4 @@ class ScopeWriteSerializer(AttributeRepresentationMixin, serializers.ModelSerial
     class Meta:
         model = Scope
         fields = '__all__'
+        extra_kwargs = {'user': {'required': False}}
