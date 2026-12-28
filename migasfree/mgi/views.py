@@ -22,9 +22,9 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from ..core.permissions import IsSuperUser
 from ..core.views import MigasViewSet
 from .filters import BuildFilter, ConfigFilter, FlavourFilter, ReleaseFilter
 from .models import Build, Config, Flavour, Release
@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 @extend_schema(tags=['mgi'])
 class ConfigViewSet(viewsets.ModelViewSet, MigasViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperUser]
     queryset = Config.objects.all()
     serializer_class = ConfigSerializer
     filterset_class = ConfigFilter
@@ -52,7 +52,7 @@ class ConfigViewSet(viewsets.ModelViewSet, MigasViewSet):
 
 @extend_schema(tags=['mgi'])
 class FlavourViewSet(viewsets.ModelViewSet, MigasViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperUser]
     queryset = Flavour.objects.all()
     serializer_class = FlavourSerializer
     filterset_class = FlavourFilter
@@ -69,7 +69,7 @@ class FlavourViewSet(viewsets.ModelViewSet, MigasViewSet):
 
 @extend_schema(tags=['mgi'])
 class ReleaseViewSet(viewsets.ModelViewSet, MigasViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperUser]
     queryset = Release.objects.all()
     serializer_class = ReleaseSerializer
     filterset_class = ReleaseFilter
@@ -100,19 +100,21 @@ class ReleaseViewSet(viewsets.ModelViewSet, MigasViewSet):
             if response.ok:
                 return Response(response.json(), status=status.HTTP_202_ACCEPTED)
             else:
+                logger.warning('Manager build error for release %s: HTTP %s %s', release.id, response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for release %s build: %s', release.id, e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
 
 @extend_schema(tags=['mgi'])
 class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSuperUser]
     queryset = Build.objects.all()
     serializer_class = BuildSerializer
     filterset_class = BuildFilter
@@ -206,13 +208,15 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
                 build.save(update_fields=['published'])
                 return Response(response.json(), status=status.HTTP_200_OK)
             else:
+                logger.warning('Manager publish error for build %s: HTTP %s %s', build.id, response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for build %s publish: %s', build.id, e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     @action(detail=True, methods=['post'], url_path='unpublish')
@@ -233,13 +237,15 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
                 build.save(update_fields=['published'])
                 return Response(response.json(), status=status.HTTP_200_OK)
             else:
+                logger.warning('Manager unpublish error for build %s: HTTP %s %s', build.id, response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for build %s unpublish: %s', build.id, e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     def destroy(self, request, *args, **kwargs):

@@ -73,6 +73,7 @@ class FlavourSerializer(serializers.ModelSerializer):
             'hostname',
         )
         read_only_fields = ('id', '__str__')
+        extra_kwargs = {'password': {'write_only': True}}
 
 
 class ReleaseSerializer(serializers.ModelSerializer):

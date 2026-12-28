@@ -351,10 +351,24 @@ class TestMgiViewsScoping(APITestCase):
         self.build_1 = Build.objects.create(release=self.release_1, flavour=self.flavour_1, status='success')
         self.build_2 = Build.objects.create(release=self.release_2, flavour=self.flavour_2, status='success')
 
-    @patch.object(UserProfile, 'is_view_all', return_value=False)
-    def test_mgi_views_scoping(self, mock_is_view_all):
-        # We mock get_projects to only return project_1.id
-        with patch.object(UserProfile, 'get_projects', return_value=[self.project_1.id]):
+    def test_mgi_views_require_superuser(self):
+        for endpoint in (
+            '/api/v1/token/mgi/config/',
+            '/api/v1/token/mgi/flavour/',
+            '/api/v1/token/mgi/release/',
+            '/api/v1/token/mgi/build/',
+        ):
+            response = self.client.get(endpoint)
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_mgi_views_scoping_for_superuser(self):
+        admin = UserProfile.objects.create(
+            username='mgi_admin', email='mgi_admin@test.com', password='test', is_superuser=True
+        )
+        self.client.force_authenticate(user=admin)
+        with patch.object(UserProfile, 'is_view_all', return_value=False), patch.object(
+            UserProfile, 'get_projects', return_value=[self.project_1.id]
+        ):
             # Test Config viewset
             response = self.client.get('/api/v1/token/mgi/config/')
             self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -383,9 +397,11 @@ class TestMgiViewsScoping(APITestCase):
             self.assertEqual(len(results), 1)
             self.assertEqual(results[0]['id'], self.build_1.id)
 
-    @patch.object(UserProfile, 'is_view_all', return_value=True)
-    def test_mgi_views_view_all(self, mock_is_view_all):
-        # When user has is_view_all = True, they should see all records
+    def test_mgi_views_view_all(self):
+        admin = UserProfile.objects.create(
+            username='mgi_admin_all', email='mgi_admin_all@test.com', password='test', is_superuser=True
+        )
+        self.client.force_authenticate(user=admin)
         response = self.client.get('/api/v1/token/mgi/config/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         results = response.json().get('results', response.json())
@@ -601,6 +617,7 @@ class TestMgiSerializersStrField(APITestCase):
         response = self.client.get(f'/api/v1/token/mgi/flavour/{self.flavour.id}/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()['__str__'], str(self.flavour))
+        self.assertNotIn('password', response.json())
 
     def test_release_serializer_includes_str(self):
         response = self.client.get(f'/api/v1/token/mgi/release/{self.release.id}/')
