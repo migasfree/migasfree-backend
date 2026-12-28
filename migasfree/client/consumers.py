@@ -6,19 +6,41 @@ import websockets
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from rest_framework.authtoken.models import Token
 
 from migasfree.core.models.user_profile import UserProfile
 
+ALLOWED_TUNNEL_SERVICES = frozenset({'ssh', 'vnc', 'exec'})
+TUNNEL_TICKET_TTL_SECONDS = 30
+TUNNEL_TICKET_PREFIX = 'tunnel_ticket:'
+
 
 @database_sync_to_async
-def get_user_from_token(token_key):
-    try:
-        token = Token.objects.select_related('user').get(key=token_key)
-        return token.user
-    except Token.DoesNotExist:
+def consume_tunnel_ticket(ticket, computer_id, service):
+    if not ticket or not isinstance(ticket, str):
         return None
+
+    key = f'{TUNNEL_TICKET_PREFIX}{ticket.strip()}'
+    payload = cache.get(key)
+    if not isinstance(payload, dict):
+        return None
+
+    # Delete immediately; in Redis/LocMemCache only the first caller gets a truthy return
+    if not cache.delete(key):
+        return None
+
+    if str(payload.get('computer_id')) != str(computer_id):
+        return None
+    if payload.get('service') != service:
+        return None
+
+    user_id = payload.get('user_id')
+    if user_id is None:
+        return None
+
+    return get_user_model().objects.filter(pk=user_id, is_active=True).first()
 
 
 @database_sync_to_async
@@ -37,23 +59,22 @@ class TunnelConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         self.computer_id = self.scope['url_route']['kwargs']['computer_id']
 
-        # Parse query params
         query_string = self.scope.get('query_string', b'').decode('utf-8')
         query_params = urllib.parse.parse_qs(query_string)
 
-        token_key = query_params.get('token', [None])[0]
-        service = query_params.get('service', [None])[0]
+        ticket = query_params.get('ticket', [None])[0]
+        service = (query_params.get('service', [''])[0] or '').strip().lower()
         username = query_params.get('user', [None])[0]
 
-        if not token_key or not service:
+        if not ticket or service not in ALLOWED_TUNNEL_SERVICES:
             await self.accept()
             await self.close(code=4000)
             return
 
-        user = await get_user_from_token(token_key)
+        user = await consume_tunnel_ticket(ticket, self.computer_id, service)
         if not user:
             await self.accept()
-            await self.close(code=4003)
+            await self.close(code=4401)
             return
 
         is_authorized = await validate_user_scope(user, self.computer_id)
@@ -62,12 +83,14 @@ class TunnelConsumer(AsyncWebsocketConsumer):
             await self.close(code=4003)
             return
 
-        # Build upstream URL
         manager_url = settings.MIGASFREE_MANAGER_URL
         ws_base = manager_url.replace('http://', 'ws://').replace('https://', 'wss://').rstrip('/')
-        upstream_url = f'{ws_base}/manager/v1/private/tunnel/ws/agents/{self.computer_id}?service={service}'
+        upstream_url = (
+            f'{ws_base}/manager/v1/private/tunnel/ws/agents/{self.computer_id}'
+            f'?service={urllib.parse.quote(service, safe="")}'
+        )
         if username:
-            upstream_url += f'&username={urllib.parse.quote(username)}'
+            upstream_url += f'&username={urllib.parse.quote(username, safe="")}'
 
         headers = {'X-SSL-Client-CN': f'CN=manager,OU=ADMINS,O={settings.MIGASFREE_FQDN}'}
         try:
@@ -78,8 +101,6 @@ class TunnelConsumer(AsyncWebsocketConsumer):
             return
 
         await self.accept()
-
-        # Start forwarding loop from upstream to client
         self.upstream_task = asyncio.ensure_future(self.forward_upstream())
 
     async def disconnect(self, close_code):

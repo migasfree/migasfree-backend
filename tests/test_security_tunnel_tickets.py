@@ -1,0 +1,195 @@
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+import requests
+from asgiref.testing import ApplicationCommunicator
+from django.contrib.auth.models import Permission
+from django.core.cache import cache
+from django.test import TransactionTestCase
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from migasfree.client.consumers import TUNNEL_TICKET_PREFIX, TunnelConsumer
+from migasfree.client.models import Computer
+from migasfree.core.models import (
+    BasicProperty,
+    ClientAttribute,
+    Platform,
+    Project,
+    Scope,
+    UserProfile,
+)
+
+
+class _TunnelCommunicator(ApplicationCommunicator):
+    def __init__(self, computer_id, query_string):
+        super().__init__(
+            TunnelConsumer.as_asgi(),
+            {
+                'type': 'websocket',
+                'path': f'/ws/tunnel/computers/{computer_id}/',
+                'query_string': query_string.encode('utf-8'),
+                'headers': [],
+                'subprotocols': [],
+                'url_route': {'kwargs': {'computer_id': computer_id}},
+            },
+        )
+
+    async def connect(self, timeout=1):
+        await self.send_input({'type': 'websocket.connect'})
+        response = await self.receive_output(timeout)
+        if response['type'] == 'websocket.accept':
+            return True, None
+        return False, response.get('code', 1000)
+
+    async def close_code_after_accept(self, timeout=1):
+        await self.send_input({'type': 'websocket.connect'})
+        msg = await self.receive_output(timeout)
+        if msg['type'] == 'websocket.accept':
+            msg = await self.receive_output(timeout)
+        return msg.get('code')
+
+
+class TestRemoteAccessTicketEndpoint(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.prop_cid, _ = BasicProperty.objects.get_or_create(prefix='CID', defaults={'name': 'COMPUTER ID'})
+        self.platform = Platform.objects.create(name='Linux')
+        self.project = Project.objects.create(
+            name='TunnelProj', pms='apt', architecture='amd64', platform=self.platform
+        )
+        self.comp_a = Computer.objects.create(name='pc-ta', uuid='uuid-ta', project=self.project)
+        self.comp_b = Computer.objects.create(name='pc-tb', uuid='uuid-tb', project=self.project)
+        self.comp_a.status = 'assigned'
+        self.comp_a.save(update_fields=['status'])
+        self.comp_b.status = 'assigned'
+        self.comp_b.save(update_fields=['status'])
+
+        self.user = UserProfile.objects.create(username='tunnel_user', email='tu@test.com', password='secret')
+        attr_a, _ = ClientAttribute.objects.get_or_create(property_att=self.prop_cid, value=str(self.comp_a.id))
+        self.comp_a.sync_attributes.add(attr_a)
+        scope = Scope.objects.create(name='TunnelScopeA', user=self.user, domain=None)
+        scope.included_attributes.add(attr_a)
+        self.user.scope_preference = scope
+        self.user.save(update_fields=['scope_preference'])
+
+        self.client.force_authenticate(user=self.user)
+
+    def test_requires_view_computer_permission(self):
+        resp = self.client.post(
+            f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
+            {'service': 'ssh'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_issues_ticket_within_scope_and_blocks_out_of_scope_and_bad_service(self):
+        perm = Permission.objects.get(codename='view_computer')
+        self.user.user_permissions.add(perm)
+
+        bad_scope = self.client.post(
+            f'/api/v1/token/computers/{self.comp_b.id}/remote-access/ticket/',
+            {'service': 'ssh'},
+            format='json',
+        )
+        self.assertEqual(bad_scope.status_code, status.HTTP_404_NOT_FOUND)
+
+        bad_service = self.client.post(
+            f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
+            {'service': 'ssh&evil=1'},
+            format='json',
+        )
+        self.assertEqual(bad_service.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok = self.client.post(
+            f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
+            {'service': 'vnc'},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, status.HTTP_200_OK)
+        ticket = ok.json()['ticket']
+        self.assertEqual(ok.json()['expires_in'], 30)
+        stored = cache.get(f'{TUNNEL_TICKET_PREFIX}{ticket}')
+        self.assertEqual(stored, {'user_id': self.user.id, 'computer_id': self.comp_a.id, 'service': 'vnc'})
+
+    @patch('migasfree.client.views.token.computers.requests.get')
+    def test_remote_access_hides_manager_exception_details(self, mock_get):
+        perm = Permission.objects.get(codename='view_computer')
+        self.user.user_permissions.add(perm)
+        mock_get.side_effect = requests.ConnectionError('secret internal manager host 10.0.0.5')
+
+        resp = self.client.get(f'/api/v1/token/computers/{self.comp_a.id}/remote-access/')
+        self.assertEqual(resp.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(resp.json()['error'], 'Could not connect to manager')
+
+
+class TestTunnelConsumerTickets(TransactionTestCase):
+    def setUp(self):
+        cache.clear()
+        self.prop_cid, _ = BasicProperty.objects.get_or_create(prefix='CID', defaults={'name': 'COMPUTER ID'})
+        self.platform = Platform.objects.create(name='Linux')
+        self.project = Project.objects.create(
+            name='TunnelWsProj', pms='apt', architecture='amd64', platform=self.platform
+        )
+        self.computer = Computer.objects.create(name='pc-ws', uuid='uuid-ws', project=self.project)
+        self.user = UserProfile.objects.create(
+            username='ws_tunnel', email='wst@test.com', password='secret', is_active=True
+        )
+
+    def _put_ticket(self, ticket, computer_id=None, service='ssh', user_id=None):
+        cache.set(
+            f'{TUNNEL_TICKET_PREFIX}{ticket}',
+            {
+                'user_id': self.user.id if user_id is None else user_id,
+                'computer_id': self.computer.id if computer_id is None else computer_id,
+                'service': service,
+            },
+            timeout=30,
+        )
+
+    def test_ticket_is_single_use_and_quotes_username(self):
+        self._put_ticket('tok-once', service='ssh')
+        mock_upstream = AsyncMock()
+        mock_upstream.__aiter__.return_value = iter([])
+
+        async def run():
+            with patch('migasfree.client.consumers.websockets.connect', new=AsyncMock(return_value=mock_upstream)) as mc:
+                c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=ssh&user=admin%26x%3D1')
+                ok, _ = await c1.connect()
+                self.assertTrue(ok)
+                called_url = mc.call_args.args[0]
+                self.assertIn('?service=ssh&username=admin%26x%3D1', called_url)
+                await c1.send_input({'type': 'websocket.disconnect', 'code': 1000})
+
+                c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=ssh')
+                code = await c2.close_code_after_accept()
+                self.assertEqual(code, 4401)
+
+        asyncio.run(run())
+
+    def test_rejects_legacy_token_and_invalid_service(self):
+        async def run():
+            c1 = _TunnelCommunicator(self.computer.id, 'token=legacy-secret&service=ssh')
+            self.assertEqual(await c1.close_code_after_accept(), 4000)
+
+            self._put_ticket('tok-bad-svc', service='ssh')
+            c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-bad-svc&service=ssh%26foo%3Dbar')
+            self.assertEqual(await c2.close_code_after_accept(), 4000)
+
+        asyncio.run(run())
+
+    def test_rejects_mismatched_computer_or_inactive_user(self):
+        self._put_ticket('tok-wrong-cid', computer_id=999999, service='ssh')
+        inactive = UserProfile.objects.create(
+            username='ws_inactive', email='wsi@test.com', password='secret', is_active=False
+        )
+        self._put_ticket('tok-inactive', service='ssh', user_id=inactive.id)
+
+        async def run():
+            c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-wrong-cid&service=ssh')
+            self.assertEqual(await c1.close_code_after_accept(), 4401)
+
+            c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-inactive&service=ssh')
+            self.assertEqual(await c2.close_code_after_accept(), 4401)
+
+        asyncio.run(run())

@@ -15,11 +15,14 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 import json
+import logging
+import secrets
 from datetime import datetime
 from operator import gt, le
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -28,6 +31,7 @@ from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
 from rest_framework import exceptions, status, viewsets
 from rest_framework.decorators import action, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from ....app_catalog.models import Policy
@@ -43,6 +47,7 @@ from ....mixins import DatabaseCheckMixin
 from ....stats.utils import filter_computers_by_date
 from ....utils import replace_keys
 from ... import models, serializers
+from ...consumers import ALLOWED_TUNNEL_SERVICES, TUNNEL_TICKET_PREFIX, TUNNEL_TICKET_TTL_SECONDS
 from ...filters import ComputerFilter
 
 
@@ -433,7 +438,43 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
                     status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
         except requests.RequestException as e:
+            logging.getLogger('migasfree').error(
+                'Could not connect to manager for computer %s remote-access: %s', computer.id, e
+            )
             return Response(
-                {'status': 'unknown', 'error': str(e)},
+                {'status': 'unknown', 'error': 'Could not connect to manager'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+    @action(
+        methods=['post'],
+        detail=True,
+        url_path='remote-access/ticket',
+        url_name='remote-access-ticket',
+        permission_classes=[IsAuthenticated],
+    )
+    def remote_access_ticket(self, request, pk=None):
+        """Issue a single-use short-lived WebSocket ticket for remote access tunnels."""
+        if not request.user.is_active or not (
+            request.user.is_superuser or request.user.has_perm('client.view_computer')
+        ):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+
+        computer = self.get_object()
+        service = str(request.data.get('service', '')).strip().lower()
+        if service not in ALLOWED_TUNNEL_SERVICES:
+            return Response(
+                {'detail': _('Unsupported remote access service')},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ticket = secrets.token_urlsafe(32)
+        cache.set(
+            f'{TUNNEL_TICKET_PREFIX}{ticket}',
+            {'user_id': request.user.id, 'computer_id': computer.id, 'service': service},
+            timeout=TUNNEL_TICKET_TTL_SECONDS,
+        )
+        return Response(
+            {'ticket': ticket, 'expires_in': TUNNEL_TICKET_TTL_SECONDS},
+            status=status.HTTP_200_OK,
+        )
