@@ -9,12 +9,14 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 
+from django.conf import settings
 from django.core.cache import cache
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework import serializers, status
 from rest_framework.test import APITestCase
 
 from migasfree.api_v4.views.client_api import api_v4, is_register_rate_limited
+from migasfree.celery_app import app as celery_app
 from migasfree.client.models import Computer, Error, Notification
 from migasfree.core.models import BasicProperty, Deployment, ExternalSource, Platform, Project, UserProfile
 from migasfree.core.serializers.deployment import ExternalSourceWriteSerializer
@@ -479,3 +481,10 @@ class TestR2M02SsrfAndUrlJoin(TestCase):
 
             mock_urlopen.assert_called_once()
             self.assertEqual(mock_urlopen.call_args.kwargs.get('method'), 'HEAD')
+
+    def test_celery_app_preserves_full_beat_schedule(self):
+        expected_tasks = set(settings.CELERY_BEAT_SCHEDULE.keys())
+        self.assertEqual(set(celery_app.conf.beat_schedule.keys()), expected_tasks)
+        self.assertIn('alerts', expected_tasks)
+        self.assertIn('purge_orphan_attributes', expected_tasks)
+        self.assertIn('process_notification_queue', expected_tasks)
