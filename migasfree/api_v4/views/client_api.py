@@ -9,7 +9,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 
 from ...client.models import Error, Notification
-from ...utils import get_client_ip, read_file, uuid_validate
+from ...utils import get_client_ip, read_file, safe_join, uuid_validate
 from .. import errmfs
 from ..api import (
     create_repositories_of_packageset,
@@ -132,8 +132,9 @@ def api_v4(request):
     if not msg:
         return HttpResponse(return_message('no_message_file', errmfs.error(errmfs.GENERIC)), content_type='text/plain')
 
-    filename = os.path.normpath(os.path.join(settings.MIGASFREE_TMP_DIR, msg.name))
-    if not filename.startswith(settings.MIGASFREE_TMP_DIR):
+    try:
+        filename = safe_join(settings.MIGASFREE_TMP_DIR, msg.name)
+    except ValueError:
         return HttpResponse(
             return_message('invalid_file_path', errmfs.error(errmfs.GENERIC)), content_type='text/plain'
         )
@@ -159,25 +160,26 @@ def api_v4(request):
     if command in API_PROJECT:  # IF COMMAND IS BY PROJECT
         if computer:
             save_request_file(msg, filename)
+            try:
+                data = unwrap(filename, computer.project.name)
+                if 'errmfs' in data:
+                    ret = return_message(command, data)
 
-            data = unwrap(filename, computer.project.name)
-            if 'errmfs' in data:
-                ret = return_message(command, data)
-
-                if data['errmfs']['code'] == errmfs.INVALID_SIGNATURE:
-                    Error.objects.create(
-                        computer,
-                        computer.project,
-                        f'{get_client_ip(request)} - {command} - {errmfs.error_info(errmfs.INVALID_SIGNATURE)}',
-                    )
-            else:
-                handler = API_PROJECT.get(command)
-                if handler:
-                    ret = handler(request, name, uuid, computer, data)
+                    if data['errmfs']['code'] == errmfs.INVALID_SIGNATURE:
+                        Error.objects.create(
+                            computer,
+                            computer.project,
+                            f'{get_client_ip(request)} - {command} - {errmfs.error_info(errmfs.INVALID_SIGNATURE)}',
+                        )
                 else:
-                    ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
-
-            os.remove(filename)
+                    handler = API_PROJECT.get(command)
+                    if handler:
+                        ret = handler(request, name, uuid, computer, data)
+                    else:
+                        ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
+            finally:
+                if os.path.exists(filename):
+                    os.remove(filename)
         else:
             ret = return_message(command, errmfs.error(errmfs.COMPUTER_NOT_FOUND))
 
@@ -196,13 +198,13 @@ def api_v4(request):
             )
 
         save_request_file(msg, filename)
-
-        with open(filename, 'rb') as f:
-            data = json.load(f)[command]
-
-        username = data.get('username', 'unknown')
-
+        username = 'unknown'
         try:
+            with open(filename, 'rb') as f:
+                data = json.load(f)[command]
+
+            username = data.get('username', 'unknown')
+
             handler = API_REGISTER.get(command)
             if handler:
                 ret = handler(request, name, uuid, computer, data)
@@ -215,26 +217,28 @@ def api_v4(request):
         except Exception as e:
             logger.warning('Register failed: ip=%s, username=%s, command=%s, error=%s', ip, username, command, e)
             ret = return_message(command, errmfs.error(errmfs.GENERIC))
-
-        os.remove(filename)
+        finally:
+            if os.path.exists(filename):
+                os.remove(filename)
 
         return HttpResponse(json.dumps(ret), content_type='text/plain')
 
     # PACKAGER
     elif command in API_PACKAGER:
         save_request_file(msg, filename)
-
-        data = unwrap(filename, 'migasfree-packager')
-        if 'errmfs' in data:
-            ret = data
-        else:
-            handler = API_PACKAGER.get(command)
-            if handler:
-                ret = handler(request, name, uuid, computer, data[command])
+        try:
+            data = unwrap(filename, 'migasfree-packager')
+            if 'errmfs' in data:
+                ret = data
             else:
-                ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
-
-        os.remove(filename)
+                handler = API_PACKAGER.get(command)
+                if handler:
+                    ret = handler(request, name, uuid, computer, data[command])
+                else:
+                    ret = return_message(command, errmfs.error(errmfs.COMMAND_NOT_FOUND))
+        finally:
+            if os.path.exists(filename):
+                os.remove(filename)
 
         return HttpResponse(wrap_command_result(filename_return, ret), content_type='text/plain')
 

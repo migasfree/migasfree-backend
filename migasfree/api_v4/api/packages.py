@@ -24,7 +24,7 @@ from django.core.exceptions import ObjectDoesNotExist
 
 from ...core.models import Package, PackageSet, Project, Store
 from ...core.pms.tasks import package_metadata
-from ...utils import save_tempfile
+from ...utils import safe_join, sanitize_filename, save_tempfile
 from .. import errmfs
 from .helpers import return_message
 
@@ -116,10 +116,16 @@ def upload_server_package(request, name, uuid, computer, data):
         logger.info('Created store: %s for project %s', data['store'], project_name)
 
     uploaded_file = request.FILES['package']
+    try:
+        safe_name = sanitize_filename(uploaded_file.name)
+        target = Package.path(project.slug, store.slug, safe_name)
+    except ValueError:
+        logger.warning('Invalid package filename: %s', uploaded_file.name)
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     _get_or_create_package(uploaded_file, project, store)
 
     # Save file to disk
-    target = Package.path(project.slug, store.slug, uploaded_file.name)
     Package.handle_uploaded_file(uploaded_file, target)
 
     return return_message(cmd, errmfs.ok())
@@ -159,19 +165,25 @@ def upload_server_set(request, name, uuid, computer, data):
         )
         logger.info('Created package set: %s', package_set_name)
 
+    try:
+        safe_name = sanitize_filename(uploaded_file.name)
+        target = Package.path(project.slug, store.slug, safe_name)
+        subpath = data.get('path', '')
+        dst = safe_join(Store.path(project.slug, store.slug), subpath, safe_name) if subpath else None
+    except ValueError:
+        logger.warning('Invalid package upload path: name=%s, path=%s', uploaded_file.name, data.get('path', ''))
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     # Get or create package
     package = _get_or_create_package(uploaded_file, project, store)
 
     # Save file to disk
-    target = Package.path(project.slug, store.slug, uploaded_file.name)
     Package.handle_uploaded_file(uploaded_file, target)
 
     # Move to subdirectory if path specified
-    subpath = data.get('path', '')
-    if subpath:
-        dst = os.path.join(Store.path(project.slug, store.slug), subpath, uploaded_file.name)
+    if dst:
         with contextlib.suppress(OSError):
-            os.makedirs(os.path.dirname(dst))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
         os.rename(target, dst)
         logger.debug('Moved package to: %s', dst)
 

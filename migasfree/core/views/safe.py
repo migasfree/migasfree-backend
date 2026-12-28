@@ -26,7 +26,7 @@ from rest_framework.decorators import action, permission_classes, throttle_class
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from ...utils import save_tempfile
+from ...utils import safe_join, sanitize_filename, save_tempfile
 from ..mixins import SafeConnectionMixin
 from ..models import Deployment, Package, PackageSet, Project, Store
 from ..pms import tasks
@@ -115,7 +115,13 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         if not _file:
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
-        Package.handle_uploaded_file(_file, Package.path(project.slug, store.slug, _file.name))
+        try:
+            safe_name = sanitize_filename(_file.name)
+            target = Package.path(project.slug, store.slug, safe_name)
+        except ValueError:
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
+
+        Package.handle_uploaded_file(_file, target)
 
         if claims.get('is_package'):
             package = Package.objects.filter(fullname=_file.name, project=project).first()
@@ -194,7 +200,16 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
                 store=store,
             )
 
-        target = Package.path(project.slug, store.slug, _file.name)
+        try:
+            safe_name = sanitize_filename(_file.name)
+            target = Package.path(project.slug, store.slug, safe_name)
+            dst = None
+            if claims.get('path'):
+                store_root = Store.path(project.slug, store.slug)
+                dst = safe_join(store_root, str(claims.get('path')), safe_name)
+        except ValueError:
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
+
         Package.handle_uploaded_file(_file, target)
 
         package = Package.objects.filter(fullname=_file.name, project=project).first()
@@ -217,11 +232,7 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
             )
 
         # if exists path move it within store root
-        if claims.get('path'):
-            store_root = os.path.abspath(Store.path(project.slug, store.slug))
-            dst = os.path.abspath(os.path.join(store_root, str(claims.get('path')), _file.name))
-            if os.path.commonpath([store_root, dst]) != store_root:
-                return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
+        if dst:
             with contextlib.suppress(OSError):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
             os.rename(target, dst)

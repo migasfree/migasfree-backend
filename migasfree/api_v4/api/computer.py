@@ -208,7 +208,7 @@ def register_computer(request, name, uuid, computer, data):
         if user and hasattr(user, 'userprofile') and user.userprofile.domain_preference:
             user.userprofile.domain_preference.included_attributes.add(computer.get_cid_attribute())
 
-        return return_message(cmd, get_keys_to_client(project_name))
+        return return_message(cmd, get_keys_to_client(project.slug))
 
     except ObjectDoesNotExist as e:
         logger.error('Registration failed - object not found: %s', e)

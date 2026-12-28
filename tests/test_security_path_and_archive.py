@@ -1,0 +1,159 @@
+import io
+import json
+import os
+import tarfile
+import tempfile
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+
+from migasfree.api_v4.api.packages import upload_server_package, upload_server_set
+from migasfree.core.models import Package, Platform, Project, Store
+from migasfree.core.pms.wpt import Wpt
+from migasfree.core.validators import MimetypeValidator
+from migasfree.utils import safe_join, sanitize_filename, save_tempfile
+
+
+class TestSafeJoinAndFilename(TestCase):
+    def test_safe_join_valid_and_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, 'base')
+            sibling = os.path.join(tmp, 'base_evil')
+            os.makedirs(base)
+            os.makedirs(sibling)
+
+            self.assertEqual(safe_join(base, 'sub', 'file.deb'), os.path.join(os.path.realpath(base), 'sub', 'file.deb'))
+
+            for bad in (('../base_evil/x',), ('/etc/passwd',), ('a\x00b',), ('..',), ('', '.')):
+                with self.assertRaises(ValueError, msg=str(bad)):
+                    safe_join(base, *bad)
+
+            link = os.path.join(base, 'escape')
+            os.symlink(sibling, link)
+            with self.assertRaises(ValueError):
+                safe_join(base, 'escape', 'pwn.deb')
+
+    def test_sanitize_filename(self):
+        self.assertEqual(sanitize_filename('pkg_1.0_amd64.deb'), 'pkg_1.0_amd64.deb')
+        for bad in ('', '.', '..', '../evil', 'a/b.deb', 'a\\b.deb', 'bad\x00.deb'):
+            with self.assertRaises(ValueError, msg=bad):
+                sanitize_filename(bad)
+
+    def test_save_tempfile_closes_fd(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('migasfree.utils.get_setting', return_value=tmp):
+            f = SimpleUploadedFile('hello.txt', b'hello')
+            path = save_tempfile(f)
+            try:
+                self.assertTrue(os.path.exists(path))
+                with open(path, 'rb') as fp:
+                    self.assertEqual(fp.read(), b'hello')
+            finally:
+                os.remove(path)
+
+
+class TestPackageAndValidatorPaths(TestCase):
+    def test_package_path_and_handle_uploaded_file_block_escape(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_PUBLIC_DIR=tmp):
+            with self.assertRaises(ValueError):
+                Package.path('proj', 'store', '../escape.deb')
+
+            f = SimpleUploadedFile('ok.deb', b'data')
+            outside = os.path.join(os.path.dirname(tmp), 'escaped_upload.deb')
+            with self.assertRaises(ValueError):
+                Package.handle_uploaded_file(f, outside)
+            self.assertFalse(os.path.exists(outside))
+
+    def test_mimetype_validator_uses_temp_file_and_rewinds(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_TMP_DIR=tmp):
+            # Traversal name must never write outside tmp
+            f = SimpleUploadedFile('../../should_not_exist.txt', b'plain text content here')
+            validator = MimetypeValidator(['text/plain'])
+            validator(f)
+            self.assertEqual(f.tell(), 0)
+            self.assertEqual(os.listdir(tmp), [])
+
+
+class TestGetSourceFileViewTraversal(TestCase):
+    def test_exists_and_get_reject_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_PUBLIC_DIR=tmp):
+            res = self.client.get('/src/proj/external/src/../../etc/passwd')
+            self.assertIn(res.status_code, (400, 404))
+            res_head = self.client.head('/src/../../etc/passwd')
+            self.assertIn(res_head.status_code, (400, 404))
+
+
+class TestWptTarSafety(TestCase):
+    def _build_tar(self, path, metadata_bytes, symlink_target=None):
+        with tarfile.open(path, 'w:gz') as tar:
+            if symlink_target is not None:
+                info = tarfile.TarInfo('pms/metadata.json')
+                info.type = tarfile.SYMTYPE
+                info.linkname = symlink_target
+                tar.addfile(info)
+            else:
+                info = tarfile.TarInfo('pms/metadata.json')
+                info.size = len(metadata_bytes)
+                tar.addfile(info, io.BytesIO(metadata_bytes))
+
+    def test_reads_metadata_without_extracting_to_tmp(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('migasfree.core.pms.wpt.get_setting', return_value=tmp):
+            archive = os.path.join(tmp, 'pkg.tar.gz')
+            meta = json.dumps(
+                {
+                    'name': 'demo',
+                    'version': '1.0',
+                    'description': 'desc',
+                    'maintainer': 'maint',
+                    'specification': '1',
+                }
+            ).encode('utf-8')
+            self._build_tar(archive, meta)
+
+            wpt = Wpt()
+            parsed = wpt.package_metadata(archive)
+            self.assertEqual(parsed['name'], 'demo')
+            self.assertEqual(parsed['architecture'], 'x64')
+            self.assertFalse(os.path.exists(os.path.join(tmp, 'pms')))
+            self.assertIn('Name: demo', wpt.package_info(archive))
+
+    def test_rejects_symlink_metadata_member(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('migasfree.core.pms.wpt.get_setting', return_value=tmp):
+            archive = os.path.join(tmp, 'evil.tar.gz')
+            self._build_tar(archive, b'', symlink_target='/etc/passwd')
+
+            with self.assertRaises(ValueError):
+                Wpt().package_metadata(archive)
+
+
+class TestApiV4PackageTraversal(TestCase):
+    def setUp(self):
+        platform = Platform.objects.create(name='V4Linux')
+        self.project = Project.objects.create(name='v4proj', pms='apt', architecture='amd64', platform=platform)
+        Store.objects.create(name='org', project=self.project)
+
+    def test_upload_server_package_rejects_traversal_name(self):
+        class TraversalFile:
+            name = '../evil.deb'
+
+            def chunks(self):
+                yield b'x'
+
+        class FakeReq:
+            FILES = {'package': TraversalFile()}
+
+        res = upload_server_package(FakeReq(), 'pc', 'uuid', None, {'project': 'v4proj', 'store': 'org'})
+        self.assertIn('errmfs', res['upload_server_package.return'])
+
+    def test_upload_server_set_rejects_traversal_subpath(self):
+        class FakeReq:
+            FILES = {'package': SimpleUploadedFile('ok.deb', b'x')}
+
+        res = upload_server_set(
+            FakeReq(),
+            'pc',
+            'uuid',
+            None,
+            {'project': 'v4proj', 'store': 'org', 'packageset': 'set1', 'path': '../../escape'},
+        )
+        self.assertIn('errmfs', res['upload_server_set.return'])

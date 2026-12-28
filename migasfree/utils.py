@@ -322,15 +322,51 @@ def sort_depends(data):
     return sort()
 
 
+def safe_join(base_dir, *parts):
+    """Join path components and ensure the resolved path stays inside base_dir."""
+    base_real = os.path.realpath(base_dir)
+    if not parts:
+        raise ValueError('At least one path component is required')
+
+    for part in parts:
+        if not isinstance(part, str) or '\x00' in part or os.path.isabs(part):
+            raise ValueError(f'Unsafe path component: {part!r}')
+
+    target_real = os.path.realpath(os.path.join(base_real, *parts))
+    if os.path.commonpath([base_real, target_real]) != base_real or target_real == base_real:
+        raise ValueError('Path escapes allowed base directory')
+
+    return target_real
+
+
+def sanitize_filename(name):
+    """Validate that name is a plain filename without directory separators or traversal."""
+    if (
+        not isinstance(name, str)
+        or not name
+        or '\x00' in name
+        or name in ('.', '..')
+        or '/' in name
+        or '\\' in name
+        or os.path.basename(name) != name
+    ):
+        raise ValueError(f'Invalid filename: {name!r}')
+
+    return name
+
+
 def save_tempfile(file_):
     # prefix must ends always in slash
     prefix = os.path.join(get_setting('MIGASFREE_TMP_DIR'), '')
-    _, tempfn = tempfile.mkstemp(prefix=prefix)
+    fd, tempfn = tempfile.mkstemp(prefix=prefix)
+    os.close(fd)
     try:
         with open(tempfn, 'wb') as temp_file:
             for chunk in file_.chunks():
                 temp_file.write(chunk)
     except OSError as exc:
+        if os.path.exists(tempfn):
+            os.remove(tempfn)
         raise Exception(f'Problem with the input file {file_.name}') from exc
 
     return tempfn

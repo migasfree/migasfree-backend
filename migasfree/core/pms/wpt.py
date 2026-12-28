@@ -51,8 +51,11 @@ class Wpt(Pms):
             package_path = os.path.join(path, self.components, package_file)
 
             if os.path.isfile(package_path) and tarfile.is_tarfile(package_path):
+                digest = hashlib.sha256()
                 with open(package_path, 'rb') as f:
-                    hash_ = hashlib.sha256(f.read()).hexdigest()
+                    for chunk in iter(lambda: f.read(65536), b''):
+                        digest.update(chunk)
+                hash_ = digest.hexdigest()
 
                 metadata = self.package_metadata(package_path)
 
@@ -100,20 +103,35 @@ class Wpt(Pms):
 
         return 0, repository_info, ''
 
+    @staticmethod
+    def _read_member_text(tar, member_name):
+        try:
+            member = tar.getmember(member_name)
+        except KeyError:
+            return None
+
+        if not member.isfile():
+            raise ValueError(f'Tar member is not a regular file: {member_name}')
+
+        extracted = tar.extractfile(member)
+        if extracted is None:
+            return None
+
+        return extracted.read().decode('utf-8', errors='replace')
+
     def package_info(self, package):
         """
         string package_info(string package)
         """
 
-        temp_path = get_setting('MIGASFREE_TMP_DIR')
         output = ''
 
         with tarfile.open(package, 'r:gz') as tar:
-            if 'pms/metadata.json' in tar.getnames():
-                tar.extract('pms/metadata.json', path=temp_path)
+            names = set(tar.getnames())
 
-                with open(f'{temp_path}/pms/metadata.json') as f:
-                    metadata = json.load(f)
+            metadata_content = self._read_member_text(tar, 'pms/metadata.json')
+            if metadata_content is not None:
+                metadata = json.loads(metadata_content)
 
                 output += '## Info (pms/metadata.json)\n'
                 output += '~~~\n'
@@ -128,23 +146,15 @@ class Wpt(Pms):
                     output += f'Dependencies: {metadata["dependencies"]}\n'
                 output += '~~~\n'
 
-            if 'pms/readme.md' in tar.getnames():
-                tar.extract('pms/readme.md', path=temp_path)
-
-                with open(f'{temp_path}/pms/readme.md') as f:
-                    readme_contents = f.read()
-
+            readme_contents = self._read_member_text(tar, 'pms/readme.md')
+            if readme_contents is not None:
                 output += '## Readme (pms/readme.md)\n'
                 output += '~~~\n'
                 output += f'{readme_contents}\n'
                 output += '~~~\n'
 
-            if 'pms/changelog.md' in tar.getnames():
-                tar.extract('pms/changelog.md', path=temp_path)
-
-                with open(f'{temp_path}/pms/changelog.md') as f:
-                    changelog_contents = f.read()
-
+            changelog_contents = self._read_member_text(tar, 'pms/changelog.md')
+            if changelog_contents is not None:
                 output += '## Readme (pms/changelog.md)\n'
                 output += '~~~\n'
                 output += f'{changelog_contents}\n'
@@ -156,19 +166,14 @@ class Wpt(Pms):
             for script_name in script_names:
                 for script_extension in script_extensions:
                     script_path = f'pms/{script_name}{script_extension}'
-
-                    if script_path in tar.getnames():
-                        tar.extract(script_path, path=temp_path)
-
-                        with open(f'{temp_path}/{script_path}') as f:
-                            script_contents = f.read()
-
+                    script_contents = self._read_member_text(tar, script_path)
+                    if script_contents is not None:
                         output += f'## Script {script_path}\n'
                         output += '~~~\n'
                         output += f'{script_contents}\n'
                         output += '~~~\n'
 
-            if 'data/' in tar.getnames():
+            if 'data/' in names:
                 output += '## Files\n'
                 output += '~~~\n'
                 for member in tar.getmembers():
@@ -184,15 +189,12 @@ class Wpt(Pms):
         dict package_metadata(string package)
         """
 
-        temp_path = get_setting('MIGASFREE_TMP_DIR')
-
         with tarfile.open(package, 'r:gz') as tar:
-            metadata_file = tar.getmember('pms/metadata.json')
-            tar.extract(metadata_file, path=temp_path)
+            metadata_content = self._read_member_text(tar, 'pms/metadata.json')
+            if metadata_content is None:
+                raise KeyError('pms/metadata.json not found in package archive')
 
-        with open(f'{temp_path}/pms/metadata.json') as f:
-            metadata = json.load(f)
-
+        metadata = json.loads(metadata_content)
         metadata['architecture'] = 'x64'
 
         return metadata

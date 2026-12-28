@@ -27,6 +27,7 @@ from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
 
+from ...utils import safe_join, sanitize_filename
 from ..pms import get_available_architectures, get_available_extensions, get_available_pms
 from .migas_link import MigasLink
 from .project import Project
@@ -159,11 +160,16 @@ class Package(models.Model, MigasLink):
 
     @staticmethod
     def handle_uploaded_file(f, target):
-        path = os.path.dirname(target)
+        base_real = os.path.realpath(settings.MIGASFREE_PUBLIC_DIR)
+        target_real = os.path.realpath(target)
+        if os.path.commonpath([base_real, target_real]) != base_real or target_real == base_real:
+            raise ValueError('Target path escapes public directory')
+
+        path = os.path.dirname(target_real)
         if not os.path.isdir(path):
             os.makedirs(path)
 
-        with open(target, 'wb+') as destination:
+        with open(target_real, 'wb+') as destination:
             for chunk in f.chunks():
                 destination.write(chunk)
 
@@ -194,7 +200,7 @@ class Package(models.Model, MigasLink):
 
     @staticmethod
     def path(project_name, store_name, fullname):
-        return os.path.join(Store.path(project_name, store_name), fullname)
+        return safe_join(Store.path(project_name, store_name), sanitize_filename(fullname))
 
     @staticmethod
     def delete_from_store(path):

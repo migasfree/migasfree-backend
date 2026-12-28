@@ -28,7 +28,7 @@ from rest_framework.decorators import action, permission_classes, throttle_class
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
-from ...utils import get_proxied_ip_address
+from ...utils import get_proxied_ip_address, safe_join
 from ..models import ExternalSource, Project
 from ..pms import get_available_pms, get_pms
 from ..services.files import SourceFileService
@@ -142,19 +142,30 @@ class GetSourceFileView(views.APIView):
 
     @action(methods=['head'], detail=False)
     def exists(self, request, *args, **kwargs):
-        _path = request.get_full_path()
-        _local_file = os.path.join(settings.MIGASFREE_PUBLIC_DIR, _path.split('/src/')[1])
+        _path = request.path
+        try:
+            rel_path = _path.split('/src/', 1)[1]
+            _local_file = safe_join(settings.MIGASFREE_PUBLIC_DIR, rel_path)
+        except (IndexError, ValueError):
+            return Response(status=status.HTTP_400_BAD_REQUEST)
 
-        if os.path.getsize(_local_file):
+        if os.path.isfile(_local_file) and os.path.getsize(_local_file):
             return Response(status=status.HTTP_200_OK)
 
         return Response(status=status.HTTP_404_NOT_FOUND)
 
     def get(self, request):
-        path = request.get_full_path()
-        project_slug = path.split('/')[2]
-        source_slug = path.split('/')[4]
-        resource = path.split(f'/src/{project_slug}/{settings.MIGASFREE_EXTERNAL_TRAILING_PATH}/{source_slug}/')[1]
+        path = request.path
+        parts = path.split('/')
+        try:
+            project_slug = parts[2]
+            source_slug = parts[4]
+            resource = path.split(f'/src/{project_slug}/{settings.MIGASFREE_EXTERNAL_TRAILING_PATH}/{source_slug}/', 1)[
+                1
+            ]
+            rel_path = path.split('/src/', 1)[1]
+        except IndexError:
+            return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
 
         try:
             project = Project.objects.get(slug=project_slug)
@@ -166,8 +177,9 @@ class GetSourceFileView(views.APIView):
         except ObjectDoesNotExist:
             return HttpResponse(f'URL not exists: {escape(path)}', status=status.HTTP_404_NOT_FOUND)
 
-        file_local = os.path.normpath(os.path.join(settings.MIGASFREE_PUBLIC_DIR, path.split('/src/')[1]))
-        if not file_local.startswith(settings.MIGASFREE_PUBLIC_DIR):
+        try:
+            file_local = safe_join(settings.MIGASFREE_PUBLIC_DIR, rel_path)
+        except ValueError:
             return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
 
         if (

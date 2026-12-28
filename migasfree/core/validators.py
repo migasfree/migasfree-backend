@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-import os
+import tempfile
 
 import magic
 from django.conf import settings
@@ -22,7 +22,6 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from ..utils import write_file
 from .pms import get_available_pms
 
 
@@ -50,10 +49,11 @@ class MimetypeValidator:
         try:
             for item in value:
                 if item:
-                    tmp_file = os.path.join(settings.MIGASFREE_TMP_DIR, item.name)
-                    write_file(tmp_file, item.read(1024))  # only header
-                    mime = my_magic.file(tmp_file)
-                    os.remove(tmp_file)
+                    with tempfile.NamedTemporaryFile(dir=settings.MIGASFREE_TMP_DIR, delete=True) as tmp_file:
+                        tmp_file.write(item.read(1024))  # only header
+                        tmp_file.flush()
+                        item.seek(0)
+                        mime = my_magic.file(tmp_file.name)
 
                     if mime not in self.mimetypes:
                         raise ValidationError(_('%s is not an acceptable file type') % item)
