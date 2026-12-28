@@ -93,7 +93,10 @@ def cmp(a, b):
     return (a > b) - (a < b)
 
 
-def execute(cmd, verbose=False, interactive=False, shell=False, cwd=None, env=None):
+DEFAULT_EXECUTE_TIMEOUT_SECONDS = 300
+
+
+def execute(cmd, verbose=False, interactive=False, shell=False, cwd=None, env=None, timeout=None):
     """
     (int, string, string) execute(
         string cmd,
@@ -101,7 +104,8 @@ def execute(cmd, verbose=False, interactive=False, shell=False, cwd=None, env=No
         bool interactive=True,
         bool shell=False,
         string cwd=None,
-        dict env=None
+        dict env=None,
+        int timeout=None
     )
     """
 
@@ -137,7 +141,14 @@ def execute(cmd, verbose=False, interactive=False, shell=False, cwd=None, env=No
                         logger.debug('%s', chunk)
                     _output_buffer = f'{_output_buffer}{chunk}'
 
-    _output, _error = _process.communicate()
+    try:
+        _output, _error = _process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _process.kill()
+        _output, _error = _process.communicate()
+        return 124, _output.decode('utf-8', errors='replace') if isinstance(_output, bytes) else (_output or ''), (
+            f'Command timed out after {timeout}s'
+        )
 
     if not interactive and _output_buffer:
         _output = _output_buffer

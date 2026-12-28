@@ -1,6 +1,8 @@
+import sys
+
 from django.test import SimpleTestCase
 
-from migasfree.utils import is_safe_url
+from migasfree.utils import execute, is_safe_url
 
 
 class TestIsSafeUrl(SimpleTestCase):
@@ -25,3 +27,10 @@ class TestIsSafeUrl(SimpleTestCase):
         self.assertFalse(is_safe_url('file:///etc/passwd'))
         self.assertFalse(is_safe_url('ftp://google.com'))
         self.assertFalse(is_safe_url('javascript:alert(1)'))
+
+
+class TestExecuteTimeout(SimpleTestCase):
+    def test_execute_returns_124_on_timeout(self):
+        ret, _out, err = execute([sys.executable, '-c', 'import time; time.sleep(5)'], timeout=0.2)
+        self.assertEqual(ret, 124)
+        self.assertIn('timed out', err)

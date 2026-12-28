@@ -23,6 +23,7 @@ from ...utils import get_setting
 from .pms import Pms
 
 MAX_TAR_MEMBER_BYTES = 5 * 1024 * 1024
+GPG_SIGN_TIMEOUT_SECONDS = 60
 
 
 class Wpt(Pms):
@@ -97,7 +98,10 @@ class Wpt(Pms):
                 ],
                 check=True,
                 capture_output=True,
+                timeout=GPG_SIGN_TIMEOUT_SECONDS,
             )
+        except subprocess.TimeoutExpired:
+            return 1, repository_info, f'Timed out signing repository after {GPG_SIGN_TIMEOUT_SECONDS}s'
         except subprocess.CalledProcessError as e:
             return 1, repository_info, f'Failed to sign repository: {e.stderr.decode()}'
         except FileNotFoundError:
