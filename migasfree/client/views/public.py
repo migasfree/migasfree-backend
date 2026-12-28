@@ -188,7 +188,6 @@ class ProjectKeysView(views.APIView):
 
         if (
             (self.user is None or not self.user.is_authenticated)
-            and settings.MIGASFREE_AUTOREGISTER
             and not _is_ip_allowed_for_autoregister(ip_address)
         ):
             raise PermissionDenied()

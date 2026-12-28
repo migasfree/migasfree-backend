@@ -112,6 +112,22 @@ class TestProjectKeysView(TestCase):
         project = view.get_object('newproject', 'testpms', 'testplatform', 'testarchitecture', '127.0.0.1')
         self.assertIsNotNone(project)
 
+    @override_settings(
+        MIGASFREE_AUTOREGISTER=False,
+        MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=['192.168.50.0/24'],
+    )
+    def test_ip_allowlist_enforced_when_only_project_autoregister_enabled(self):
+        self.project.auto_register_computers = True
+        self.project.save(update_fields=['auto_register_computers'])
+        data = {
+            'project': self.project.name,
+            'pms': 'apt',
+            'platform': 'Linux',
+            'architecture': 'amd64',
+        }
+        response = self.client.post(self.url, data, REMOTE_ADDR='10.1.2.3')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
 
 class TestRepositoriesKeysView(TestCase):
     def setUp(self):
