@@ -241,3 +241,10 @@ class TestApiV4PackageTraversal(TestCase):
             {'project': 'v4proj', 'store': 'org', 'packageset': 'set1', 'path': '../../escape'},
         )
         self.assertIn('errmfs', res['upload_server_set.return'])
+
+    def test_upload_server_package_rejects_disallowed_mimetype(self):
+        class FakeReq:
+            FILES = {'package': SimpleUploadedFile('fake_1.0_amd64.deb', b'<html><script>alert(1)</script></html>')}
+
+        res = upload_server_package(FakeReq(), 'pc', 'uuid', None, {'project': 'v4proj', 'store': 'org'})
+        self.assertIn('errmfs', res['upload_server_package.return'])

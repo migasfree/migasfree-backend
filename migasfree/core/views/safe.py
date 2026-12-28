@@ -18,6 +18,7 @@ import contextlib
 import os
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext
 from drf_spectacular.utils import extend_schema
@@ -29,7 +30,8 @@ from rest_framework.throttling import UserRateThrottle
 from ...utils import safe_join, sanitize_filename, save_tempfile
 from ..mixins import SafeConnectionMixin
 from ..models import Deployment, Package, PackageSet, Project, Store
-from ..pms import tasks
+from ..pms import get_available_mimetypes, tasks
+from ..validators import MimetypeValidator
 
 
 class SafePackagerConnectionMixin(SafeConnectionMixin):
@@ -121,7 +123,13 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         except ValueError:
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
-        Package.handle_uploaded_file(_file, target)
+        if claims.get('is_package'):
+            try:
+                MimetypeValidator(get_available_mimetypes())(_file)
+            except ValidationError as exc:
+                return Response(self.create_response(exc.messages), status=status.HTTP_400_BAD_REQUEST)
+
+        Package.handle_uploaded_file(_file, target, allowed_base=Store.path(project.slug, store.slug))
 
         if claims.get('is_package'):
             package = Package.objects.filter(fullname=_file.name, project=project).first()
@@ -210,7 +218,12 @@ class SafePackageViewSet(SafePackagerConnectionMixin, viewsets.ViewSet):
         except ValueError:
             return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
 
-        Package.handle_uploaded_file(_file, target)
+        try:
+            MimetypeValidator(get_available_mimetypes())(_file)
+        except ValidationError as exc:
+            return Response(self.create_response(exc.messages), status=status.HTTP_400_BAD_REQUEST)
+
+        Package.handle_uploaded_file(_file, target, allowed_base=Store.path(project.slug, store.slug))
 
         package = Package.objects.filter(fullname=_file.name, project=project).first()
         name, version, architecture = self.get_package_data(_file, project)

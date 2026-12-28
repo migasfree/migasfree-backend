@@ -20,10 +20,12 @@ import contextlib
 import logging
 import os
 
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 
 from ...core.models import Package, PackageSet, Project, Store
+from ...core.pms import get_available_mimetypes
 from ...core.pms.tasks import package_metadata
+from ...core.validators import MimetypeValidator
 from ...utils import safe_join, sanitize_filename, save_tempfile
 from .. import errmfs
 from .helpers import return_message
@@ -123,10 +125,16 @@ def upload_server_package(request, name, uuid, computer, data):
         logger.warning('Invalid package filename: %s', uploaded_file.name)
         return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
+    try:
+        MimetypeValidator(get_available_mimetypes())(uploaded_file)
+    except ValidationError as exc:
+        logger.warning('Invalid package MIME type: %s (%s)', uploaded_file.name, exc)
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     _get_or_create_package(uploaded_file, project, store)
 
     # Save file to disk
-    Package.handle_uploaded_file(uploaded_file, target)
+    Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
 
     return return_message(cmd, errmfs.ok())
 
@@ -174,11 +182,17 @@ def upload_server_set(request, name, uuid, computer, data):
         logger.warning('Invalid package upload path: name=%s, path=%s', uploaded_file.name, data.get('path', ''))
         return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
+    try:
+        MimetypeValidator(get_available_mimetypes())(uploaded_file)
+    except ValidationError as exc:
+        logger.warning('Invalid package MIME type: %s (%s)', uploaded_file.name, exc)
+        return return_message(cmd, errmfs.error(errmfs.GENERIC))
+
     # Get or create package
     package = _get_or_create_package(uploaded_file, project, store)
 
     # Save file to disk
-    Package.handle_uploaded_file(uploaded_file, target)
+    Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
 
     # Move to subdirectory if path specified
     if dst:
