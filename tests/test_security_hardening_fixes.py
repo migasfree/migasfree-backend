@@ -4,19 +4,24 @@ from unittest.mock import MagicMock, patch
 
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.contrib.admin.sites import AdminSite
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIRequestFactory, force_authenticate
 
+from migasfree.api_v4.api.packages import upload_server_package
 from migasfree.client.models import Computer
+from migasfree.client.views.safe.computer import SafeComputerViewSet
+from migasfree.client.views.safe.transmission import SafeSynchronizationView
 from migasfree.client.views.token.computers import ComputerViewSet
 from migasfree.client.views.token.messages import MessageViewSet
 from migasfree.core.admin.domain import DomainAdmin
+from migasfree.core.admin.user import UserProfileAdmin
 from migasfree.core.models import (
     BasicProperty,
+    Deployment,
     Domain,
     ExternalSource,
     PackageSet,
@@ -30,6 +35,7 @@ from migasfree.core.views.safe import PMS_TASK_TIMEOUT_SECONDS, SafePackageViewS
 from migasfree.core.views.token.packages import PackageSetViewSet
 from migasfree.core.views.token.users import UserProfileViewSet
 from migasfree.hardware.views import SafeHardwareViewSet
+from migasfree.stats.tasks import add_finished_schedule_deployments
 
 
 class TestLowHardeningFixes(TestCase):
@@ -253,3 +259,107 @@ class TestLowHardeningFixes(TestCase):
             with patch.object(ComputerViewSet, 'get_object', return_value=self.computer):
                 response = view(request, pk=self.computer.id)
             self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, msg=path)
+
+    def test_add_finished_schedule_deployments_handles_empty_timeline(self):
+        dep = MagicMock()
+        dep.schedule_timeline.return_value = None
+        con = MagicMock()
+        with (
+            patch('migasfree.stats.tasks.get_redis_connection', return_value=con),
+            patch.object(Deployment.objects, 'filter', return_value=[dep]),
+        ):
+            add_finished_schedule_deployments()
+
+        self.assertEqual(con.hset.call_args.kwargs['mapping']['result'], 0)
+
+    def test_user_profile_admin_activate_action_uses_change_userprofile_perm(self):
+        admin_obj = UserProfileAdmin(UserProfile, AdminSite())
+        perm = Permission.objects.get(content_type__app_label='core', codename='change_userprofile')
+        self.staff_user.user_permissions.add(perm)
+
+        request = self.factory.get('/admin/core/userprofile/')
+        request.user = self.staff_user
+        actions = admin_obj.get_actions(request)
+        self.assertIn('activate_users', actions)
+
+        self.staff_user.user_permissions.remove(perm)
+        no_perm_user = UserProfile.objects.create_user(username='noperm_staff', password='pw', is_staff=True)
+        request.user = no_perm_user
+        actions = admin_obj.get_actions(request)
+        self.assertNotIn('activate_users', actions)
+
+    def test_api_v4_upload_server_package_does_not_double_write_on_create(self):
+        uploaded = SimpleUploadedFile('pkg_1.0_amd64.deb', b'fake-deb')
+        request = self.factory.post('/api/', {'package': uploaded}, format='multipart')
+
+        with (
+            patch('migasfree.api_v4.api.packages.MimetypeValidator.__call__'),
+            patch('migasfree.api_v4.api.packages._get_or_create_package', return_value=(MagicMock(), True)),
+            patch('migasfree.api_v4.api.packages.Package.handle_uploaded_file') as mock_handle,
+        ):
+            upload_server_package(
+                request,
+                'pkg',
+                self.computer.uuid,
+                self.computer,
+                {'project': self.project_a.name, 'store': self.store_a.name},
+            )
+
+        mock_handle.assert_not_called()
+
+    def test_safe_sync_view_handles_none_sync_user(self):
+        self.computer.sync_user = None
+        self.computer.save(update_fields=['sync_user'])
+        request = self.factory.post('/api/v1/safe/synchronizations/', {}, format='json')
+        view = SafeSynchronizationView.as_view()
+
+        with (
+            patch.object(
+                SafeSynchronizationView,
+                'get_claims',
+                return_value={
+                    'id': self.computer.id,
+                    'start_date': '2026-01-01T00:00:00Z',
+                    'consumer': 'test',
+                    'pms_status_ok': True,
+                },
+            ),
+            patch.object(SafeSynchronizationView, 'verify_computer_identity'),
+            patch.object(SafeSynchronizationView, 'create_response', side_effect=lambda msg: {'msg': msg}),
+            patch('migasfree.client.views.safe.transmission.add_computer_message'),
+        ):
+            SafeSynchronizationView.project = self.project_a
+            response = view(request)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_safe_attributes_rejects_non_dict_sync_attributes_without_clearing(self):
+        request = self.factory.post('/api/v1/safe/computers/attributes/', {}, format='json')
+        view = SafeComputerViewSet.as_view({'post': 'attributes'})
+
+        with (
+            patch.object(
+                SafeComputerViewSet,
+                'get_claims',
+                return_value={
+                    'id': self.computer.id,
+                    'name': self.computer.name,
+                    'ip_address': '127.0.0.1',
+                    'uuid': self.computer.uuid,
+                    'sync_user': 'testuser',
+                    'sync_fullname': 'Test User',
+                    'sync_attributes': None,
+                },
+            ),
+            patch.object(SafeComputerViewSet, 'verify_computer_identity'),
+            patch.object(SafeComputerViewSet, 'create_response', side_effect=lambda msg: {'msg': msg}),
+            patch('migasfree.client.views.safe.computer.add_computer_message'),
+            patch('migasfree.client.views.safe.computer.is_computer_changed'),
+            patch('migasfree.client.views.safe.computer.get_user_or_create'),
+            patch.object(self.computer.sync_attributes, 'clear') as mock_clear,
+        ):
+            SafeComputerViewSet.project = self.project_a
+            response = view(request)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        mock_clear.assert_not_called()

@@ -234,6 +234,9 @@ def add_active_schedule_deployments():
     con.sadd('migasfree:watch:chk', 'active_deploys')
 
 
+FINISHED_SCHEDULE_PERCENT = 100
+
+
 def add_finished_schedule_deployments():
     """
     To convert in permanents or delete
@@ -242,7 +245,8 @@ def add_finished_schedule_deployments():
 
     result = 0
     for item in Deployment.objects.filter(schedule__isnull=False, enabled=True):
-        if int(item.schedule_timeline()['percent']) == 100:
+        timeline = item.schedule_timeline()
+        if timeline and int(timeline['percent']) == FINISHED_SCHEDULE_PERCENT:
             result += 1
 
     con.hset(

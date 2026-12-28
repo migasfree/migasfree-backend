@@ -315,12 +315,16 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         user = get_user_or_create(claims.get('sync_user'), claims.get('sync_fullname'), claims.get('ip_address'))
         user.update_fullname(claims.get('sync_fullname'))
 
+        sync_attributes = claims.get('sync_attributes')
+        if not isinstance(sync_attributes, dict):
+            return Response(self.create_response(gettext('Malformed claims')), status=status.HTTP_400_BAD_REQUEST)
+
         computer.sync_attributes.clear()
 
         # features
-        for prefix, value in claims.get('sync_attributes').items():
-            client_property = Property.objects.get(prefix=prefix)
-            if client_property.sort == 'client':
+        for prefix, value in sync_attributes.items():
+            client_property = Property.objects.filter(prefix=prefix).first()
+            if client_property and client_property.sort == 'client':
                 computer.sync_attributes.add(*Attribute.process_kind_property(client_property, value))
 
         # Domain attribute

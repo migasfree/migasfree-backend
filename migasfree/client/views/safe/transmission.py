@@ -105,6 +105,12 @@ class SafeSynchronizationView(SafeConnectionMixin, views.APIView):
         computer = get_object_or_404(models.Computer, id=claims.get('id'))
         self.verify_computer_identity(request, computer)
 
+        if computer.sync_user is None:
+            return Response(
+                self.create_response(gettext('Computer has no sync user')),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         add_computer_message(computer, gettext('Getting synchronization...'))
 
         data = {

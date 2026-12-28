@@ -72,7 +72,7 @@ def get_package_data(uploaded_file, project):
 
 
 def _get_or_create_package(uploaded_file, project, store):
-    """Get existing package or create a new one."""
+    """Get existing package or create a new one. Returns (package, created)."""
     name, version, architecture = get_package_data(uploaded_file, project)
 
     package = Package.objects.filter(fullname=uploaded_file.name, project=project).first()
@@ -82,19 +82,20 @@ def _get_or_create_package(uploaded_file, project, store):
         if name and version and architecture:
             package.update_package_data(name, version, architecture)
         logger.debug('Updated existing package: %s', uploaded_file.name)
-    else:
-        package = Package.objects.create(
-            fullname=uploaded_file.name,
-            name=name,
-            version=version,
-            architecture=architecture,
-            project=project,
-            store=store,
-            file_=uploaded_file,
-        )
-        logger.info('Created new package: %s', uploaded_file.name)
+        return package, False
 
-    return package
+    package = Package.objects.create(
+        fullname=uploaded_file.name,
+        name=name,
+        version=version,
+        architecture=architecture,
+        project=project,
+        store=store,
+        file_=uploaded_file,
+    )
+    logger.info('Created new package: %s', uploaded_file.name)
+
+    return package, True
 
 
 def upload_server_package(request, name, uuid, computer, data):
@@ -131,10 +132,11 @@ def upload_server_package(request, name, uuid, computer, data):
         logger.warning('Invalid package MIME type: %s (%s)', uploaded_file.name, exc)
         return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
-    _get_or_create_package(uploaded_file, project, store)
+    _, created = _get_or_create_package(uploaded_file, project, store)
 
-    # Save file to disk
-    Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
+    # Save file to disk only when updating an existing package (create() already writes it)
+    if not created:
+        Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
 
     return return_message(cmd, errmfs.ok())
 
@@ -189,10 +191,11 @@ def upload_server_set(request, name, uuid, computer, data):
         return return_message(cmd, errmfs.error(errmfs.GENERIC))
 
     # Get or create package
-    package = _get_or_create_package(uploaded_file, project, store)
+    package, created = _get_or_create_package(uploaded_file, project, store)
 
-    # Save file to disk
-    Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
+    # Save file to disk only when updating an existing package (create() already writes it)
+    if not created:
+        Package.handle_uploaded_file(uploaded_file, target, allowed_base=Store.path(project.slug, store.slug))
 
     # Move to subdirectory if path specified
     if dst:

@@ -80,8 +80,8 @@ class UserProfileAdmin(admin.ModelAdmin):
 
     def get_actions(self, request):
         actions = super().get_actions(request)
-        if not request.user.has_perm('auth.change_user'):
-            del actions['activate_users']
+        if not request.user.has_perm('core.change_userprofile'):
+            actions.pop('activate_users', None)
 
         return actions
 
