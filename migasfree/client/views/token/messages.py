@@ -20,19 +20,20 @@ from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django_redis import get_redis_connection
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import permissions, status, viewsets
-from rest_framework.decorators import action, permission_classes
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.utils.urls import remove_query_param, replace_query_param
 
+from ....core.permissions import IsSuperUser
 from ....paginations import DefaultPagination
 from ....utils import decode_dict
 from ...messages import remove_computer_messages
 
 
 @extend_schema(tags=['messages'])
-@permission_classes((permissions.IsAuthenticated,))
 class MessageViewSet(viewsets.ViewSet):
+    permission_classes = (IsSuperUser,)
     serializer_class = None
 
     def get_queryset(self):
@@ -51,7 +52,8 @@ class MessageViewSet(viewsets.ViewSet):
         projects = []
         computers = []
         user = self.request.user.userprofile
-        if user and not user.is_view_all():
+        is_view_all = bool(user and user.is_view_all())
+        if user and not is_view_all:
             projects = user.get_projects()
             computers = user.get_computers()
 
@@ -59,16 +61,16 @@ class MessageViewSet(viewsets.ViewSet):
         for key in items:
             item = decode_dict(con.hgetall(f'migasfree:msg:{int(key)}'))
 
-            if projects and int(item['project_id']) not in projects:
-                continue
-
-            if computers and int(item['computer_id']) not in computers:
-                continue
+            if not is_view_all:
+                if not projects or int(item['project_id']) not in projects:
+                    continue
+                if not computers or int(item['computer_id']) not in computers:
+                    continue
 
             if id_filter and int(key) not in id_filter:
                 continue
 
-            if project_filter and int(item['project_id']) != project_filter:
+            if project_filter and int(item['project_id']) != int(project_filter):
                 continue
 
             if created_at_lt_filter and item['date'] >= created_at_lt_filter:

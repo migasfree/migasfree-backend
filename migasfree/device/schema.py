@@ -27,6 +27,7 @@ from migasfree.device.models import (
     Model,
     Type,
 )
+from migasfree.schema_auth import get_scoped_user
 
 
 class CapabilityType(DjangoObjectType):
@@ -121,14 +122,15 @@ class Query:
 
     def resolve_all_devices(self, info, **kwargs):
         return (
-            Device.objects.select_related('connection', 'model', 'model__manufacturer')
+            Device.objects.scope(get_scoped_user(info))
+            .select_related('connection', 'model', 'model__manufacturer')
             .prefetch_related('available_for_attributes')
-            .all()
         )
 
     def resolve_device(self, info, id):
         return (
-            Device.objects.select_related('connection', 'model', 'model__manufacturer')
+            Device.objects.scope(get_scoped_user(info))
+            .select_related('connection', 'model', 'model__manufacturer')
             .prefetch_related('available_for_attributes')
             .get(pk=id)
         )
@@ -141,14 +143,15 @@ class Query:
 
     def resolve_all_logical_devices(self, info, **kwargs):
         return (
-            Logical.objects.select_related('device', 'capability', 'device__model', 'device__connection')
+            Logical.objects.scope(get_scoped_user(info))
+            .select_related('device', 'capability', 'device__model', 'device__connection')
             .prefetch_related('attributes')
-            .all()
         )
 
     def resolve_logical_device(self, info, id):
         return (
-            Logical.objects.select_related('device', 'capability', 'device__model', 'device__connection')
+            Logical.objects.scope(get_scoped_user(info))
+            .select_related('device', 'capability', 'device__model', 'device__connection')
             .prefetch_related('attributes')
             .get(pk=id)
         )

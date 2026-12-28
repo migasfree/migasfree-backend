@@ -1,0 +1,365 @@
+import asyncio
+import json
+import uuid
+from unittest.mock import patch
+
+from channels.testing import WebsocketCommunicator
+from django.contrib import admin
+from django.contrib.auth.models import Permission
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import AccessToken
+
+from migasfree.app_catalog.models import Application, Category, PackagesByProject
+from migasfree.client.models import Computer
+from migasfree.core.admin import ServerAttributeAdmin
+from migasfree.core.models import (
+    Domain,
+    Platform,
+    Project,
+    Property,
+    Scope,
+    ServerAttribute,
+    UserProfile,
+)
+from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, StatsConsumer
+
+
+class TestP0UserProfileSecurity(APITestCase):
+    def setUp(self):
+        self.admin = UserProfile.objects.create(
+            username='p0_admin', email='admin@example.com', password='StrongPassword!99', is_superuser=True
+        )
+        self.other = UserProfile.objects.create(
+            username='p0_other', email='other@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        self.other_token, _ = Token.objects.get_or_create(user=self.other)
+
+    def test_non_self_cannot_read_other_users_token(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.admin.pk}))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['token'], '')
+
+    def test_user_can_read_own_token(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.other.pk}))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['token'], self.other_token.key)
+
+    def test_non_superuser_cannot_rotate_other_users_token(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='add_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        response = self.client.post(reverse('userprofile-set-token', kwargs={'pk': self.admin.pk}))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_non_superuser_cannot_change_superuser_password(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        response = self.client.put(
+            reverse('userprofile-set-password', kwargs={'pk': self.admin.pk}),
+            {'password': 'NewStrongPassword!42', 'password2': 'NewStrongPassword!42'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_change_password_runs_django_validators(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.put(
+            reverse('userprofile-set-password', kwargs={'pk': self.other.pk}),
+            {'password': 'password', 'password2': 'password'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('password', response.json())
+
+    def test_non_superuser_cannot_set_privileged_fields(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='change_userprofile'))
+        self.client.force_authenticate(user=self.other)
+        response = self.client.patch(
+            reverse('userprofile-detail', kwargs={'pk': self.other.pk}),
+            {'is_superuser': True},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.other.refresh_from_db()
+        self.assertFalse(self.other.is_superuser)
+
+
+class TestP0MessageViewSetPermissions(APITestCase):
+    def setUp(self):
+        self.admin = UserProfile.objects.create(
+            username='msg_admin', email='admin@example.com', password='StrongPassword!99', is_superuser=True
+        )
+        self.regular = UserProfile.objects.create(
+            username='msg_user', email='user@example.com', password='StrongPassword!99', is_superuser=False
+        )
+
+    def test_anonymous_is_unauthorized(self):
+        self.assertEqual(self.client.get(reverse('messages-list')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get(reverse('messages-export')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(
+            self.client.delete(reverse('messages-detail', kwargs={'pk': 1})).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_non_superuser_is_forbidden(self):
+        self.client.force_authenticate(user=self.regular)
+        self.assertEqual(self.client.get(reverse('messages-list')).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(reverse('messages-export')).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            self.client.delete(reverse('messages-detail', kwargs={'pk': 1})).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
+class TestP0AppCatalogPermissions(APITestCase):
+    def setUp(self):
+        self.play_user = UserProfile.objects.create(
+            username='play_user', email='play@example.com', password='StrongPassword!99', is_staff=False
+        )
+        self.platform = Platform.objects.create(name='P0Linux')
+        self.project = Project.objects.create(name='P0Proj', pms='apt', architecture='amd64', platform=self.platform)
+        self.category = Category.objects.create(name='P0Cat')
+        self.app = Application.objects.create(name='P0App', description='desc', category=self.category)
+        PackagesByProject.objects.create(application=self.app, project=self.project, packages_to_install='pkg')
+        self.computer = Computer.objects.create(name='P0PC', project=self.project, uuid=str(uuid.uuid4()))
+
+    def test_anonymous_cannot_read_or_write_catalog(self):
+        self.assertEqual(self.client.get(reverse('category-list')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get(reverse('application-list')).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(
+            self.client.get(reverse('packagesbyproject-list')).status_code, status.HTTP_401_UNAUTHORIZED
+        )
+        self.assertEqual(
+            self.client.post(reverse('category-list'), {'name': 'Evil'}).status_code, status.HTTP_401_UNAUTHORIZED
+        )
+
+    def test_authenticated_user_can_read_but_cannot_mutate_catalog(self):
+        self.client.force_authenticate(user=self.play_user)
+        self.assertEqual(self.client.get(reverse('category-list')).status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.get(reverse('application-available'), {'cid': self.computer.pk}).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.post(reverse('category-list'), {'name': 'Evil'}).status_code, status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(
+            self.client.delete(reverse('category-detail', kwargs={'pk': self.category.pk})).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
+class TestP0CheckScopeAndAdminXSS(TestCase):
+    def setUp(self):
+        self.platform = Platform.objects.create(name='XSSLinux')
+        self.project = Project.objects.create(name='XSSProj', pms='apt', architecture='amd64', platform=self.platform)
+        self.prop = Property.objects.create(name='TagProp', prefix='TGP', sort='server')
+        self.tag = ServerAttribute.objects.create(property_att=self.prop, value='t1')
+        self.computer = Computer.objects.create(
+            name='<script>alert(1)</script>{foo}',
+            project=self.project,
+            uuid=str(uuid.uuid4()),
+        )
+        self.computer.sync_attributes.add(self.tag)
+
+    def test_inflicted_computers_escapes_html_and_braces(self):
+        model_admin = ServerAttributeAdmin(ServerAttribute, admin.site)
+        rendered = model_admin.inflicted_computers(self.tag)
+        self.assertNotIn('<script>', rendered)
+        self.assertIn('&lt;script&gt;', rendered)
+        self.assertIn('{foo}', rendered)
+
+    def test_check_scope_fail_closed_for_empty_scoped_user(self):
+        domain = Domain.objects.create(name='EMPTY-DMN')
+        user = UserProfile.objects.create(
+            username='scoped_empty', email='scoped@example.com', password='StrongPassword!99'
+        )
+        scope = Scope.objects.create(name='empty-scope', domain=domain, user=user)
+        user.domain_preference = domain
+        user.scope_preference = scope
+        user.save()
+
+        with self.assertRaises(PermissionDenied):
+            user.check_scope(self.computer.pk)
+
+    def test_check_scope_allows_view_all(self):
+        user = UserProfile.objects.create(username='global_user', email='g@example.com', password='StrongPassword!99')
+        # Should not raise
+        user.check_scope(self.computer.pk)
+
+
+class TestP0ProjectKeysAutocreate(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.platform = Platform.objects.create(name='PKLinux')
+        self.project = Project.objects.create(name='pkproj', pms='apt', architecture='amd64', platform=self.platform)
+        self.creator = UserProfile.objects.create(
+            username='pk_creator', email='pk@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        self.creator.user_permissions.add(
+            Permission.objects.get(codename='add_project'),
+            Permission.objects.get(codename='add_platform'),
+            Permission.objects.get(codename='add_computer'),
+        )
+        self.url = '/api/v1/public/keys/project/'
+
+    @override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_anonymous_cannot_autocreate_new_project(self):
+        response = self.client.post(
+            self.url,
+            {
+                'username': '',
+                'password': '',
+                'project': 'brand-new-evil-proj',
+                'pms': 'apt',
+                'platform': 'Linux',
+                'architecture': 'amd64',
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Project.objects.filter(name='brand-new-evil-proj').exists())
+
+    @override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_anonymous_can_still_register_on_existing_project(self):
+        response = self.client.post(
+            self.url,
+            {
+                'username': '',
+                'password': '',
+                'project': 'pkproj',
+                'pms': 'apt',
+                'platform': 'Linux',
+                'architecture': 'amd64',
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    @override_settings(
+        MIGASFREE_AUTOREGISTER=True,
+        MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False,
+        MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=['10.0.0.0/8'],
+    )
+    def test_anonymous_blocked_when_ip_outside_allowed_networks(self):
+        response = self.client.post(
+            self.url,
+            {
+                'username': '',
+                'password': '',
+                'project': 'pkproj',
+                'pms': 'apt',
+                'platform': 'Linux',
+                'architecture': 'amd64',
+            },
+            REMOTE_ADDR='203.0.113.10',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    @override_settings(MIGASFREE_AUTOREGISTER=False, MIGASFREE_ALLOW_PROJECT_AUTOCREATE=False)
+    def test_non_superuser_with_add_perms_can_create_project(self):
+        response = self.client.post(
+            self.url,
+            {
+                'username': 'pk_creator',
+                'password': 'StrongPassword!99',
+                'project': 'authorized-new-proj',
+                'pms': 'apt',
+                'platform': 'PKLinux',
+                'architecture': 'amd64',
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(Project.objects.filter(name='authorized-new-proj').exists())
+
+
+class TestP0GraphQLAuth(TestCase):
+    def setUp(self):
+        self.user = UserProfile.objects.create(
+            username='gql_admin', email='gql@example.com', password='StrongPassword!99', is_superuser=True
+        )
+        self.token, _ = Token.objects.get_or_create(user=self.user)
+        self.jwt = str(AccessToken.for_user(self.user))
+
+    def _post(self, query, **headers):
+        return self.client.post(
+            '/graphql',
+            data=json.dumps({'query': query}),
+            content_type='application/json',
+            **headers,
+        )
+
+    def test_unauthenticated_returns_401(self):
+        response = self._post('{ allPlatforms { id } }')
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_token_returns_401(self):
+        response = self._post('{ allPlatforms { id } }', HTTP_AUTHORIZATION='Token invalid')
+        self.assertEqual(response.status_code, 401)
+
+    def test_drf_token_authenticates(self):
+        response = self._post('{ allPlatforms { id } }', HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('errors', response.json())
+
+    def test_jwt_authenticates(self):
+        response = self._post('{ allPlatforms { id } }', HTTP_AUTHORIZATION=f'Bearer {self.jwt}')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('errors', response.json())
+
+    @override_settings(DEBUG=False)
+    def test_introspection_disabled_when_not_debug(self):
+        response = self._post('{ __schema { types { name } } }', HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('errors', response.json())
+
+
+class TestP0StatsConsumerAuth(TransactionTestCase):
+    def setUp(self):
+        self.user = UserProfile.objects.create(
+            username='ws_user', email='ws@example.com', password='StrongPassword!99', is_active=True
+        )
+        self.token, _ = Token.objects.get_or_create(user=self.user)
+        self.jwt = str(AccessToken.for_user(self.user))
+
+    def test_invalid_first_message_closes_4401(self):
+        async def run():
+            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            connected, _ = await communicator.connect()
+            self.assertTrue(connected)
+            await communicator.send_json_to({'type': 'ping'})
+            msg = await communicator.receive_json_from()
+            self.assertEqual(msg['type'], 'auth_error')
+            out = await communicator.receive_output()
+            self.assertEqual(out['type'], 'websocket.close')
+            self.assertEqual(out['code'], AUTH_FAILED_CLOSE_CODE)
+
+        with patch('migasfree.stats.consumers.StatsConsumer.channel_layer', create=True):
+            asyncio.run(run())
+
+    def test_valid_drf_token_authenticates_and_receives_alerts(self):
+        async def run():
+            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            connected, _ = await communicator.connect()
+            self.assertTrue(connected)
+            await communicator.send_json_to({'type': 'auth', 'token': self.token.key})
+            msg = await communicator.receive_json_from()
+            self.assertEqual(msg, {'type': 'auth_ok'})
+            await communicator.disconnect()
+
+        asyncio.run(run())
+
+    def test_valid_jwt_authenticates(self):
+        async def run():
+            communicator = WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            connected, _ = await communicator.connect()
+            self.assertTrue(connected)
+            await communicator.send_json_to({'type': 'auth', 'token': self.jwt})
+            msg = await communicator.receive_json_from()
+            self.assertEqual(msg, {'type': 'auth_ok'})
+            await communicator.disconnect()
+
+        asyncio.run(run())

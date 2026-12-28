@@ -20,6 +20,7 @@ from graphene_django import DjangoObjectType
 from migasfree.core.models import Deployment, Domain, Platform, Project, Schedule
 from migasfree.core.schema.deployment import DeploymentType, DomainType, ScheduleType
 from migasfree.core.schema.project import ProjectType
+from migasfree.schema_auth import get_scoped_user
 
 
 class PlatformType(DjangoObjectType):
@@ -37,22 +38,25 @@ class Query:
     all_domains = graphene.List(DomainType)
 
     def resolve_all_platforms(self, info, **kwargs):
-        return Platform.objects.all()
+        return Platform.objects.scope(get_scoped_user(info))
 
     def resolve_all_projects(self, info, **kwargs):
-        return Project.objects.select_related('platform').all()
+        return Project.objects.scope(get_scoped_user(info)).select_related('platform')
 
     def resolve_project(self, info, id):
-        return Project.objects.get(pk=id)
+        return Project.objects.scope(get_scoped_user(info)).get(pk=id)
 
     def resolve_deployment(self, info, id):
-        return Deployment.objects.get(pk=id)
+        return Deployment.objects.scope(get_scoped_user(info)).get(pk=id)
 
     def resolve_all_deployments(self, info, **kwargs):
-        return Deployment.objects.select_related('project', 'schedule', 'domain').all()
+        return Deployment.objects.scope(get_scoped_user(info)).select_related('project', 'schedule', 'domain')
 
     def resolve_all_schedules(self, info, **kwargs):
         return Schedule.objects.all()
 
     def resolve_all_domains(self, info, **kwargs):
-        return Domain.objects.all()
+        user = get_scoped_user(info)
+        if user.is_superuser or user.is_view_all():
+            return Domain.objects.all()
+        return user.domains.all()

@@ -20,6 +20,8 @@ User, Group and Permission serializers.
 
 from dj_rest_auth.serializers import UserDetailsSerializer
 from django.contrib.auth.models import Group, Permission
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -73,6 +75,18 @@ class GroupWriteSerializer(serializers.ModelSerializer):
 
 
 class UserProfileWriteSerializer(serializers.ModelSerializer):
+    PRIVILEGED_FIELDS = ('is_superuser', 'is_staff', 'groups', 'user_permissions', 'domains')
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if request is not None and (not user or not user.is_superuser):
+            for field in self.PRIVILEGED_FIELDS:
+                if field in attrs:
+                    raise serializers.ValidationError({field: _('Only superusers can modify this field.')})
+
+        return super().validate(attrs)
+
     def to_representation(self, obj):
         representation = super().to_representation(obj)
 
@@ -138,6 +152,12 @@ class UserProfileSerializer(UserDetailsSerializer):
 
     @extend_schema_field(serializers.CharField)
     def get_token(self, obj):
+        request = self.context.get('request')
+        if request is not None:
+            user = getattr(request, 'user', None)
+            if not user or not user.is_authenticated or user.id != obj.id:
+                return ''
+
         try:
             return obj.get_token()
         except AttributeError:
@@ -166,10 +186,12 @@ class ChangePasswordSerializer(serializers.Serializer):
     password2 = serializers.CharField(write_only=True, required=True)
 
     def validate(self, attrs):
-        if len(attrs['password']) < 8:
-            raise serializers.ValidationError({'password': _('Minimum length is %d characters') % 8})
-
         if attrs['password'] != attrs['password2']:
             raise serializers.ValidationError({'password': _("Password fields didn't match.")})
+
+        try:
+            validate_password(attrs['password'])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'password': list(exc.messages)}) from exc
 
         return attrs

@@ -44,6 +44,52 @@ Configuration is managed via **Environment Variables**. These can be set in your
 | `MIGASFREE_TMP_DIR` | Directory for temporary files. | `/tmp/migasfree-server/` |
 | `MIGASFREE_BYPASS_PMS` | If `True`, mocks package management commands (simulated sync). | `False` |
 
+### Settings Override File (Python)
+
+The parameters below are Python settings configured in the file referenced by `MIGASFREE_SETTINGS_OVERRIDE` (default: `/var/lib/migasfree-backend/conf/settings.py`), **not** environment variables. Ensure the override file is not writable by group or others (`chmod 600` or `chmod 400`).
+
+#### Auto-Registration & Provisioning
+
+| Setting | Description | Default |
+| :--- | :--- | :--- |
+| `MIGASFREE_AUTOREGISTER` | Enables zero-touch registration for **existing** projects on `/api/v1/public/keys/project/` without credentials. Set to `False` to require authenticated registration. | `True` |
+| `MIGASFREE_ALLOW_PROJECT_AUTOCREATE` | Allows anonymous callers to create **new** `Platform` and `Project` records (and generate RSA keys on disk) on `/api/v1/public/keys/project/`. Requires `MIGASFREE_AUTOREGISTER = True`. When `False`, only authenticated superusers or users holding both `core.add_project` and `core.add_platform` permissions can create projects via that endpoint. | `False` |
+| `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` | Optional list of CIDR strings (e.g., `['10.0.0.0/8', '192.168.0.0/16']`) restricting which client IPs may perform anonymous auto-registration. An empty list allows all networks (recommended when remote sites share NAT or dynamic IPs). When non-empty, anonymous requests from outside those CIDRs or with an invalid/missing IP are rejected with `403 Forbidden`. | `[]` |
+
+#### Alerts WebSocket & Throttling
+
+| Setting | Description | Default |
+| :--- | :--- | :--- |
+| `MIGASFREE_ALERTS_WS_REQUIRE_AUTH` | Requires first-message authentication on the `/alerts/` WebSocket before joining the `stats` broadcast group (closes with code `4401` on invalid token or after 5s timeout). Set to `False` only temporarily during a staggered upgrade with older `migasfree-frontend` builds. | `True` |
+| `REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['project_keys']` | Dedicated rate limit (`ProjectKeysRateThrottle`) applied to `/api/v1/public/keys/project/`. Sized higher than `anon` (`100/minute`) to avoid blocking bulk onboarding of offices or classrooms sharing a single NAT public IP. | `'120/minute'` |
+
+Example `/var/lib/migasfree-backend/conf/settings.py` snippet:
+
+```python
+# Zero-touch onboarding on existing projects only (no anonymous project creation)
+MIGASFREE_AUTOREGISTER = True
+MIGASFREE_ALLOW_PROJECT_AUTOCREATE = False
+
+# Optional: restrict anonymous auto-registration to corporate/branch CIDRs
+# Leave empty ([]) if managed fleets onboard from arbitrary external IPs.
+MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS = []
+
+# Adjust throttle for large NAT deployments if needed
+# (import base REST_FRAMEWORK first since override runs in its own module namespace)
+from migasfree.settings.base import REST_FRAMEWORK as _BASE_REST_FRAMEWORK
+
+REST_FRAMEWORK = {
+    **_BASE_REST_FRAMEWORK,
+    'DEFAULT_THROTTLE_RATES': {
+        **_BASE_REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'],
+        'project_keys': '240/minute',
+    },
+}
+
+# Require first-message token auth on /alerts/ WebSocket
+MIGASFREE_ALERTS_WS_REQUIRE_AUTH = True
+```
+
 ## 🔐 Security Configuration
 
 ### 1. Allowed Hosts

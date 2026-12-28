@@ -108,6 +108,12 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
     @action(methods=['post'], detail=True, url_path='update-token')
     def set_token(self, request, pk=None):
         user = self.get_object()
+        if request.user.id != user.id and not request.user.is_superuser:
+            return Response(
+                {'detail': gettext('You do not have permission to perform this action.')},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         token = user.update_token()
 
         return Response(
@@ -123,6 +129,12 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
     )
     def set_password(self, request, pk=None):
         user = self.get_object()
+        if user.is_superuser and not request.user.is_superuser:
+            return Response(
+                {'detail': gettext('Only superusers can change a superuser password.')},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = ChangePasswordSerializer(data=request.data)
 
         if serializer.is_valid():

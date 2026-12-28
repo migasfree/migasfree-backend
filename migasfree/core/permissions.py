@@ -34,3 +34,16 @@ class IsAdminOrIsSelf(permissions.BasePermission):
         # allow logged in user to view own details,
         # allows superuser to view all records
         return request.user.is_superuser or obj == request.user
+
+
+class IsSuperUser(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.is_superuser)
+
+
+class AuthenticatedReadModelPermissions(permissions.DjangoModelPermissions):
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return bool(request.user and request.user.is_authenticated)
+
+        return super().has_permission(request, view)

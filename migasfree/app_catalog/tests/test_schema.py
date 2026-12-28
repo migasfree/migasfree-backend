@@ -3,6 +3,7 @@ import json
 from graphene_django.utils.testing import GraphQLTestCase
 
 from migasfree.app_catalog.models import Application, Category
+from migasfree.core.models import UserProfile
 from migasfree.schema import schema
 
 
@@ -10,6 +11,15 @@ class AppCatalogSchemaTestCase(GraphQLTestCase):
     GRAPHQL_SCHEMA = schema
 
     def setUp(self):
+        self.user = UserProfile.objects.create(
+            username='admin',
+            email='admin@localhost.com',
+            password='admin',
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.client.login(username='admin', password='admin')
         self.category = Category.objects.create(name='TestCategory')
         self.application = Application.objects.create(
             name='TestApp',

@@ -2,7 +2,7 @@ import json
 
 from graphene_django.utils.testing import GraphQLTestCase
 
-from migasfree.core.models import Project
+from migasfree.core.models import Project, UserProfile
 from migasfree.device.models import (
     Capability,
     Connection,
@@ -21,6 +21,15 @@ class DeviceSchemaTestCase(GraphQLTestCase):
     def setUp(self):
         from migasfree.core.models import Platform
 
+        self.user = UserProfile.objects.create(
+            username='admin',
+            email='admin@localhost.com',
+            password='admin',
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.client.login(username='admin', password='admin')
         self.platform = Platform.objects.create(name='Linux')
         self.project = Project.objects.create(
             name='TestProject', platform=self.platform, pms='migasfree.pms.apt.Apt', architecture='amd64'

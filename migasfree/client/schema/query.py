@@ -18,6 +18,7 @@ import graphene
 
 from migasfree.client.models import Computer, Error, FaultDefinition
 from migasfree.core.models import Package
+from migasfree.schema_auth import get_scoped_user
 
 from .computer import ComputerType
 from .error import ErrorType
@@ -34,16 +35,16 @@ class Query:
     all_fault_definitions = graphene.List(FaultDefinitionType)
 
     def resolve_all_computers(self, info, **kwargs):
-        return Computer.objects.all()
+        return Computer.objects.scope(get_scoped_user(info))
 
     def resolve_all_errors(self, info, **kwargs):
-        return Error.objects.select_related('computer').all()
+        return Error.objects.scope(get_scoped_user(info)).select_related('computer')
 
     def resolve_computer(self, info, id):
-        return Computer.objects.get(pk=id)
+        return Computer.objects.scope(get_scoped_user(info)).get(pk=id)
 
     def resolve_all_packages(self, info, **kwargs):
-        return Package.objects.all()
+        return Package.objects.scope(get_scoped_user(info))
 
     def resolve_all_fault_definitions(self, info, **kwargs):
-        return FaultDefinition.objects.all()
+        return FaultDefinition.objects.scope(get_scoped_user(info))

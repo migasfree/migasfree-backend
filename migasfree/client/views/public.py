@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+import ipaddress
 import os
 
 from django.conf import settings
@@ -23,6 +24,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status, views
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from ...core.models import Platform, Project
 from ...core.pms import get_available_pms
@@ -69,20 +71,56 @@ class PackagerKeysView(views.APIView):
         )
 
 
+class ProjectKeysRateThrottle(AnonRateThrottle):
+    scope = 'project_keys'
+
+
+def _is_ip_allowed_for_autoregister(ip_address):
+    allowed = getattr(settings, 'MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS', None)
+    if not allowed:
+        return True
+
+    if not ip_address:
+        return False
+
+    try:
+        ip_obj = ipaddress.ip_address(ip_address)
+    except ValueError:
+        return False
+
+    for network in allowed:
+        try:
+            if ip_obj in ipaddress.ip_network(network, strict=False):
+                return True
+        except ValueError:
+            continue
+
+    return False
+
+
 class ProjectKeysView(views.APIView):
     authentication_classes = ()
+    throttle_classes = (ProjectKeysRateThrottle,)
     user = None
 
     def get_object(self, name, pms, platform_name, architecture, ip_address):
         try:
             return Project.objects.get(name=name)
         except Project.DoesNotExist as exc:
-            if not settings.MIGASFREE_AUTOREGISTER and (
-                not self.user
-                or not self.user.is_superuser
-                or not self.user.has_perm('core.add_project')
-                or not self.user.has_perm('core.add_platform')
-            ):
+            is_authorized_creator = bool(
+                self.user
+                and self.user.is_authenticated
+                and (
+                    self.user.is_superuser
+                    or (self.user.has_perm('core.add_project') and self.user.has_perm('core.add_platform'))
+                )
+            )
+            can_autocreate = (
+                getattr(settings, 'MIGASFREE_ALLOW_PROJECT_AUTOCREATE', False)
+                and settings.MIGASFREE_AUTOREGISTER
+                and _is_ip_allowed_for_autoregister(ip_address)
+            )
+            if not is_authorized_creator and not can_autocreate:
                 raise PermissionDenied() from exc
 
             platform = Platform.objects.get_or_create_from_client(platform_name, ip_address)
@@ -143,6 +181,13 @@ class ProjectKeysView(views.APIView):
             not settings.MIGASFREE_AUTOREGISTER
             and not project.auto_register_computers
             and (self.user is None or (not self.user.is_superuser and not self.user.has_perm('client.add_computer')))
+        ):
+            raise PermissionDenied()
+
+        if (
+            (self.user is None or not self.user.is_authenticated)
+            and settings.MIGASFREE_AUTOREGISTER
+            and not _is_ip_allowed_for_autoregister(ip_address)
         ):
             raise PermissionDenied()
 

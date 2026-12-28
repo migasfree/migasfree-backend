@@ -200,8 +200,11 @@ SELECT ARRAY(
         return ''
 
     def check_scope(self, computer_id):
+        if self.is_view_all():
+            return
+
         computers = self.get_computers()
-        if computers and int(computer_id) not in computers:
+        if not computers or int(computer_id) not in computers:
             raise PermissionDenied
 
     def update_token(self):

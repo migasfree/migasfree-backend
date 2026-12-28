@@ -19,11 +19,11 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
 from rest_framework import parsers, permissions, status, viewsets
-from rest_framework.decorators import action, permission_classes
+from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from ..client.models import Computer
-from ..core.permissions import PublicPermission
+from ..core.permissions import AuthenticatedReadModelPermissions
 from ..core.views import ExportViewSet, MigasViewSet
 from ..mixins import DatabaseCheckMixin
 from . import models, serializers
@@ -41,14 +41,13 @@ from .filters import (
     parameters=[OpenApiParameter(name='search', location=OpenApiParameter.QUERY, description='Fields: name', type=str)],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
 class CategoryViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = models.Category.objects.prefetch_related(
         'application_set',
     )
     serializer_class = serializers.CategorySerializer
     filterset_class = CategoryFilter
-    permission_classes = (PublicPermission,)
+    permission_classes = (AuthenticatedReadModelPermissions,)
     search_fields = ('name',)
     ordering_fields = '__all__'
     ordering = ('name',)
@@ -59,7 +58,6 @@ class CategoryViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     parameters=[OpenApiParameter(name='search', location=OpenApiParameter.QUERY, description='Fields: name', type=str)],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
 class ApplicationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = models.Application.objects.select_related(
         'category',
@@ -72,7 +70,7 @@ class ApplicationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
     serializer_class = serializers.ApplicationSerializer
     filterset_class = ApplicationFilter
     parser_classes = (parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser)
-    permission_classes = (PublicPermission,)
+    permission_classes = (AuthenticatedReadModelPermissions,)
     search_fields = ('name',)
     ordering_fields = '__all__'
     ordering = ('name',)
@@ -133,7 +131,6 @@ class ApplicationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
 
 
 @extend_schema(tags=['catalog'])
-@permission_classes((permissions.DjangoModelPermissions,))
 class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
     queryset = models.PackagesByProject.objects.select_related(
         'application',
@@ -143,7 +140,7 @@ class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasV
     )
     serializer_class = serializers.PackagesByProjectSerializer
     filterset_class = PackagesByProjectFilter
-    permission_classes = (PublicPermission,)
+    permission_classes = (AuthenticatedReadModelPermissions,)
     ordering = ('application__id', 'project__name')
 
     def get_serializer_class(self):
@@ -158,8 +155,8 @@ class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasV
     parameters=[OpenApiParameter(name='search', location=OpenApiParameter.QUERY, description='Fields: name', type=str)],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
 class PolicyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
+    permission_classes = (permissions.DjangoModelPermissions,)
     queryset = models.Policy.objects.prefetch_related(
         'included_attributes',
         'included_attributes__property_att',
@@ -184,8 +181,8 @@ class PolicyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
 
 
 @extend_schema(tags=['catalog'])
-@permission_classes((permissions.DjangoModelPermissions,))
 class PolicyGroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
+    permission_classes = (permissions.DjangoModelPermissions,)
     queryset = models.PolicyGroup.objects.select_related(
         'policy',
     ).prefetch_related(

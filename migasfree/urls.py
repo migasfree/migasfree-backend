@@ -27,7 +27,6 @@ from drf_spectacular.views import (
     # SpectacularRedocView,
     SpectacularSwaggerView,
 )
-from graphene_django.views import GraphQLView
 from rest_framework import routers
 from rest_framework.authtoken import views
 from rest_framework_simplejwt.views import (
@@ -47,6 +46,7 @@ from .device.routers import router as device_router
 from .device.routers import safe_router as device_safe_router
 from .hardware.routers import router as hardware_router
 from .hardware.routers import safe_router as hardware_safe_router
+from .schema import AuthenticatedGraphQLView
 from .stats.routers import router as stats_router
 
 
@@ -98,7 +98,7 @@ urlpatterns = [
     path('api/schema/', EnglishSpectacularAPIView.as_view(), name='schema'),
     re_path(r'^docs/$', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     # re_path(r'^redoc/$', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
-    path('graphql', GraphQLView.as_view(graphiql=settings.DEBUG)),
+    path('graphql', AuthenticatedGraphQLView.as_view(graphiql=settings.DEBUG)),
     path('', include('migasfree.api_v4.urls')),
     path('', RedirectView.as_view(url=reverse_lazy('admin:index'))),
 ]

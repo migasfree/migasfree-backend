@@ -85,6 +85,26 @@ Authorization: Bearer <access_token>
 
 Used for device identity verification during the synchronization cycle.
 
+### 4. Alerts WebSocket Authentication (`/alerts/`)
+
+Browser WebSocket connections cannot send custom `Authorization` headers, and keeping tokens out of the URL prevents leakage in proxy logs. When `MIGASFREE_ALERTS_WS_REQUIRE_AUTH = True` (default), clients authenticate with the first JSON frame after connecting:
+
+```mermaid
+sequenceDiagram
+    participant C as Alerts.vue
+    participant S as StatsConsumer
+    C->>S: WebSocket connect "/alerts/"
+    S-->>C: accept (5s auth timeout, not subscribed yet)
+    C->>S: {"type": "auth", "token": "<DRF Token or JWT>"}
+    alt Valid active user token
+        S-->>C: {"type": "auth_ok"}
+        S-->>C: Real-time alerts broadcast
+    else Invalid token or timeout
+        S-->>C: {"type": "auth_error", "detail": "..."}
+        S->>C: close (code 4401)
+    end
+```
+
 ## 🛠️ Common Endpoints
 
 Most management endpoints are available under the `/api/v1/token/` prefix (requiring authentication).
@@ -150,6 +170,9 @@ Migasfree provides a powerful **GraphQL API** designed to resolve complex hierar
 
 - **Endpoint**: `/graphql`
 - **Method**: `POST` (or `GET` for debugging in GraphiQL)
+- **Authentication**: Required (`Authorization: Token <key>`, `Authorization: Bearer <jwt>`, or Django session cookie). Unauthenticated or invalid requests return HTTP `401`.
+- **Authorization & Scoping**: Queries on scoped models (`Platform`, `Project`, `Deployment`, `Computer`, `Error`, `Package`, `FaultDefinition`, `PackagesByProject`, `Device`, `Logical`) are filtered by the authenticated user's `UserProfile` scope.
+- **Hardening**: Maximum query depth is `8` (`GRAPHQL_MAX_DEPTH`), and schema introspection is disabled when `DEBUG=False`.
 - **Explorer**: `/graphql` (GraphiQL is only available when `DEBUG=True` in development environments).
 
 It currently provides full type querying capabilities mimicking the REST architecture hierarchies for:

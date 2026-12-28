@@ -21,7 +21,8 @@ Attribute admin classes (ClientAttribute, ServerAttribute, AttributeSet).
 from django.contrib import admin
 from django.contrib.admin import SimpleListFilter
 from django.db.models import Count, Prefetch, Q
-from django.utils.html import format_html
+from django.utils.html import format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from import_export.admin import ImportExportActionModelAdmin
 
@@ -121,9 +122,9 @@ class ServerAttributeAdmin(ImportExportActionModelAdmin):
         return queryset.annotate(total_computers=Count('computer', filter=computer_filter, distinct=True))
 
     def inflicted_computers(self, obj):
-        ret = [c.__str__() for c in Computer.productive.filter(sync_attributes__in=[obj.pk]).exclude(tags__in=[obj.pk])]
+        ret = [str(c) for c in Computer.productive.filter(sync_attributes__in=[obj.pk]).exclude(tags__in=[obj.pk])]
 
-        return format_html('<br />'.join(ret))
+        return format_html_join(mark_safe('<br />'), '{}', ((item,) for item in ret))
 
     inflicted_computers.short_description = _('Inflicted Computers')
 

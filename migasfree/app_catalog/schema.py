@@ -24,6 +24,7 @@ from migasfree.app_catalog.models import (
     Policy,
     PolicyGroup,
 )
+from migasfree.schema_auth import get_scoped_user
 
 
 class CategoryType(DjangoObjectType):
@@ -85,10 +86,10 @@ class Query:
         return Application.objects.select_related('category').prefetch_related('available_for_attributes').get(pk=id)
 
     def resolve_all_packages_by_projects(self, info, **kwargs):
-        return PackagesByProject.objects.select_related('application', 'project').all()
+        return PackagesByProject.objects.scope(get_scoped_user(info)).select_related('application', 'project')
 
     def resolve_packages_by_project(self, info, id):
-        return PackagesByProject.objects.select_related('application', 'project').get(pk=id)
+        return PackagesByProject.objects.scope(get_scoped_user(info)).select_related('application', 'project').get(pk=id)
 
     def resolve_all_policies(self, info, **kwargs):
         return Policy.objects.prefetch_related('included_attributes', 'excluded_attributes').all()
