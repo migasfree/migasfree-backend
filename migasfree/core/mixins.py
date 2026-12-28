@@ -57,6 +57,15 @@ class SafeConnectionMixin:
             PermissionDenied: If the certificate identity doesn't match the request
         """
         client_dn = request.META.get('HTTP_X_SSL_CLIENT_CN')
+        client_verify = request.META.get('HTTP_X_SSL_CLIENT_VERIFY')
+
+        if client_verify not in (None, ''):
+            normalized_verify = str(client_verify).strip().upper()
+            allowed_verify = ('0', 'SUCCESS') if client_dn else ('0', 'SUCCESS', 'NONE')
+            if normalized_verify not in allowed_verify:
+                logger.warning('mTLS certificate verification failed: X-SSL-Client-Verify=%s', client_verify)
+                raise PermissionDenied(_('mTLS certificate verification failed'))
+
         if not client_dn:
             # No mTLS certificate presented, skip verification
             logger.debug('No X-SSL-Client-CN header, skipping mTLS verification')
