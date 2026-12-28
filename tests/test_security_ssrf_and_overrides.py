@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework import serializers, status
 from rest_framework.test import APITestCase
@@ -19,7 +20,7 @@ from migasfree.api_v4.views.client_api import api_v4, is_register_rate_limited
 from migasfree.celery_app import app as celery_app
 from migasfree.client.models import Computer, Error, Notification
 from migasfree.core.models import BasicProperty, Deployment, ExternalSource, Platform, Project, UserProfile
-from migasfree.core.serializers.deployment import ExternalSourceWriteSerializer
+from migasfree.core.serializers.deployment import DeploymentWriteSerializer, ExternalSourceWriteSerializer
 from migasfree.core.services.files import SourceFileService, _safe_urlopen
 from migasfree.core.tasks import remove_orphan_files_from_external_deployments
 from migasfree.mgi.models import Build, Config, Flavour, Release
@@ -509,3 +510,26 @@ class TestR2M02SsrfAndUrlJoin(TestCase):
         self.assertIn('alerts', expected_tasks)
         self.assertIn('purge_orphan_attributes', expected_tasks)
         self.assertIn('process_notification_queue', expected_tasks)
+
+    def test_deployment_write_serializer_and_clean_reject_unsafe_base_url(self):
+        platform = Platform.objects.create(name='R3H01Linux')
+        project = Project.objects.create(name='r3h01proj', pms='apt', architecture='amd64', platform=platform)
+        serializer = DeploymentWriteSerializer(
+            data={
+                'name': 'evil-ext',
+                'project': project.id,
+                'source': Deployment.SOURCE_EXTERNAL,
+                'base_url': 'http://127.0.0.1:8080/internal',
+            }
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('base_url', serializer.errors)
+
+        deploy = Deployment(
+            name='evil-ext',
+            project=project,
+            source=Deployment.SOURCE_EXTERNAL,
+            base_url='http://169.254.169.254/latest/meta-data/',
+        )
+        with self.assertRaises(ValidationError):
+            deploy.clean()

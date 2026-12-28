@@ -241,6 +241,11 @@ class DeploymentWriteSerializer(serializers.ModelSerializer):
                         _('It is not possible to assign an inactive computer (%s) as an attribute') % computer.__str__()
                     )
 
+    def validate_base_url(self, value):
+        if value and not is_safe_url(value):
+            raise serializers.ValidationError(_('Invalid or unsafe URL'))
+        return value
+
     def validate(self, data):
         for item in data.get('available_packages', []):
             if item.project.id != data['project'].id:
@@ -323,11 +328,6 @@ class InternalSourceWriteSerializer(DeploymentWriteSerializer):
 
 
 class ExternalSourceWriteSerializer(DeploymentWriteSerializer):
-    def validate_base_url(self, value):
-        if value and not is_safe_url(value):
-            raise serializers.ValidationError(_('Invalid or unsafe URL'))
-        return value
-
     class Meta:
         model = ExternalSource
         fields = (

@@ -416,6 +416,11 @@ class Deployment(models.Model, MigasLink):
             name if name else self.slug,
         )
 
+    def clean(self):
+        super().clean()
+        if self.base_url and not is_safe_url(self.base_url):
+            raise ValidationError({'base_url': _('Invalid or unsafe URL')})
+
     def source_template(self):
         return self.pms().source_template(self)
 
@@ -537,11 +542,6 @@ class ExternalSource(Deployment):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.source = Deployment.SOURCE_EXTERNAL
-
-    def clean(self):
-        super().clean()
-        if self.base_url and not is_safe_url(self.base_url):
-            raise ValidationError({'base_url': _('Invalid or unsafe URL')})
 
     class Meta:
         app_label = 'core'
