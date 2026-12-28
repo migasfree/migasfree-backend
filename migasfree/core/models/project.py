@@ -22,6 +22,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
+from django.utils._os import safe_join
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
@@ -131,6 +132,8 @@ class Project(models.Model, MigasLink):
 
         if ' ' in self.name:
             raise ValidationError(_('Name cannot contain spaces'))
+        if not slugify(self.name):
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
 
     def __str__(self):
         return self.name
@@ -165,6 +168,8 @@ class Project(models.Model, MigasLink):
 
     def save(self, force_insert=False, force_update=False, using=None, update_fields=None):
         self.slug = slugify(self.name)
+        if not self.slug:
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
         self._create_dirs()
 
         super().save(force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
@@ -179,6 +184,10 @@ class Project(models.Model, MigasLink):
 
 @receiver(pre_delete, sender=Project)
 def delete_project(sender, instance, **kwargs):
-    path = Project.path(instance.slug)
-    if os.path.exists(path):
+    if not instance.slug:
+        return
+
+    base = os.path.normpath(settings.MIGASFREE_PUBLIC_DIR)
+    path = safe_join(base, instance.slug)
+    if os.path.isdir(path) and not os.path.islink(path) and os.path.normpath(path) != base:
         shutil.rmtree(path)

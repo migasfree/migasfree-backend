@@ -27,6 +27,7 @@ from django.db.models.signals import pre_delete, pre_save
 from django.dispatch import receiver
 from django.template.defaultfilters import slugify
 from django.utils import timezone
+from django.utils._os import safe_join
 from django.utils.translation import gettext_lazy as _
 from django_redis import get_redis_connection
 
@@ -326,6 +327,8 @@ class Deployment(models.Model, MigasLink):
 
     def save(self, force_insert=False, force_update=False, using=None, update_fields=None):
         self.slug = slugify(self.name)
+        if not self.slug:
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
 
         properties_to_normalize = [
             'packages_to_install',
@@ -418,6 +421,8 @@ class Deployment(models.Model, MigasLink):
 
     def clean(self):
         super().clean()
+        if not slugify(self.name):
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
         if self.base_url and not is_safe_url(self.base_url):
             raise ValidationError({'base_url': _('Invalid or unsafe URL')})
 
@@ -505,9 +510,19 @@ def pre_save_deployment(sender, instance, **kwargs):
 
 @receiver(pre_delete, sender=Deployment)
 def pre_delete_deployment(sender, instance, **kwargs):
-    path = instance.path()
-    if os.path.exists(path):
-        shutil.rmtree(path)
+    if instance.project.slug and instance.slug:
+        base = os.path.normpath(
+            safe_join(
+                settings.MIGASFREE_PUBLIC_DIR,
+                instance.project.slug,
+                instance.pms().relative_path
+                if instance.source == Deployment.SOURCE_INTERNAL
+                else settings.MIGASFREE_EXTERNAL_TRAILING_PATH,
+            )
+        )
+        path = safe_join(base, instance.slug)
+        if os.path.isdir(path) and not os.path.islink(path) and os.path.normpath(path) != base:
+            shutil.rmtree(path)
 
     instance.clear_cache()
 

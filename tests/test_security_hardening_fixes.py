@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import Group, Permission
+from django.core.exceptions import SuspiciousFileOperation, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
 from django.test import TestCase, override_settings
@@ -30,6 +31,9 @@ from migasfree.core.models import (
     Store,
     UserProfile,
 )
+from migasfree.core.models.deployment import pre_delete_deployment
+from migasfree.core.models.project import delete_project
+from migasfree.core.models.store import delete_store
 from migasfree.core.views.public import GetSourceFileView
 from migasfree.core.views.safe import PMS_TASK_TIMEOUT_SECONDS, SafePackageViewSet
 from migasfree.core.views.token.packages import PackageSetViewSet
@@ -369,3 +373,58 @@ class TestLowHardeningFixes(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         mock_clear.assert_not_called()
+
+    def test_empty_slug_rejected_on_project_store_and_deployment(self):
+        project = Project(name='!!!', pms='apt', architecture='amd64', platform=self.platform)
+        with self.assertRaises(ValidationError):
+            project.clean()
+        with self.assertRaises(ValidationError):
+            project.save()
+
+        store = Store(name='---', project=self.project_a)
+        with self.assertRaises(ValidationError):
+            store.clean()
+        with self.assertRaises(ValidationError):
+            store.save()
+
+        deployment = Deployment(name='@@@', project=self.project_a)
+        with self.assertRaises(ValidationError):
+            deployment.clean()
+        with self.assertRaises(ValidationError):
+            deployment.save()
+
+    def test_pre_delete_ignores_empty_slug_and_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sentinel = os.path.join(tmp, 'keep.txt')
+            with open(sentinel, 'w') as fh:
+                fh.write('keep')
+
+            stores_root = os.path.join(tmp, self.project_a.slug, 'stores')
+            os.makedirs(stores_root)
+            store_sentinel = os.path.join(stores_root, 'keep_store.txt')
+            with open(store_sentinel, 'w') as fh:
+                fh.write('keep')
+
+            ext_root = os.path.join(tmp, self.project_a.slug, 'EXTERNAL')
+            os.makedirs(ext_root)
+            ext_sentinel = os.path.join(ext_root, 'keep_ext.txt')
+            with open(ext_sentinel, 'w') as fh:
+                fh.write('keep')
+
+            with override_settings(
+                MIGASFREE_PUBLIC_DIR=tmp,
+                MIGASFREE_STORE_TRAILING_PATH='stores',
+                MIGASFREE_EXTERNAL_TRAILING_PATH='EXTERNAL',
+            ):
+                delete_project(Project, Project(name='!!!', slug=''))
+                delete_store(Store, Store(name='---', slug='', project=self.project_a))
+                dep = ExternalSource(name='@@@', slug='', project=self.project_a)
+                with patch.object(dep, 'clear_cache'):
+                    pre_delete_deployment(Deployment, dep)
+
+                self.assertTrue(os.path.exists(sentinel))
+                self.assertTrue(os.path.exists(store_sentinel))
+                self.assertTrue(os.path.exists(ext_sentinel))
+
+                with self.assertRaises(SuspiciousFileOperation):
+                    delete_project(Project, Project(name='bad', slug='../escape'))

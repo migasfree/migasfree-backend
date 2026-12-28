@@ -18,9 +18,11 @@ import os
 import shutil
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
+from django.utils._os import safe_join
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
@@ -100,8 +102,16 @@ class Store(models.Model, MigasLink):
         if not os.path.exists(path):
             os.makedirs(path)
 
+    def clean(self):
+        super().clean()
+
+        if not slugify(self.name):
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
+
     def save(self, force_insert=False, force_update=False, using=None, update_fields=None):
         self.slug = slugify(self.name)
+        if not self.slug:
+            raise ValidationError({'name': _('Name must produce a valid non-empty slug')})
         self._create_dir()
 
         super().save(force_insert=force_insert, force_update=force_update, using=using, update_fields=update_fields)
@@ -120,6 +130,16 @@ class Store(models.Model, MigasLink):
 
 @receiver(pre_delete, sender=Store)
 def delete_store(sender, instance, **kwargs):
-    path = Store.path(instance.project.slug, instance.slug)
-    if os.path.exists(path):
+    if not instance.project.slug or not instance.slug:
+        return
+
+    base = os.path.normpath(
+        safe_join(
+            settings.MIGASFREE_PUBLIC_DIR,
+            instance.project.slug,
+            settings.MIGASFREE_STORE_TRAILING_PATH,
+        )
+    )
+    path = safe_join(base, instance.slug)
+    if os.path.isdir(path) and not os.path.islink(path) and os.path.normpath(path) != base:
         shutil.rmtree(path)
