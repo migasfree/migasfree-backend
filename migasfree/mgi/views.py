@@ -31,6 +31,7 @@ from .models import Build, Config, Flavour, Release
 from .serializers import BuildSerializer, ConfigSerializer, FlavourSerializer, ReleaseSerializer
 
 logger = logging.getLogger(__name__)
+MANAGER_REQUEST_TIMEOUT_SECONDS = 15.0
 
 
 @extend_schema(tags=['mgi'])
@@ -95,7 +96,7 @@ class ReleaseViewSet(viewsets.ModelViewSet, MigasViewSet):
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
             url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build'
-            response = requests.post(url, json={'release_id': release.id}, headers=headers, timeout=15.0)
+            response = requests.post(url, json={'release_id': release.id}, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_202_ACCEPTED)
@@ -139,10 +140,14 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
+        headers = {}
+        if request.auth:
+            headers['Authorization'] = f'Bearer {request.auth}'
+
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
             url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{quote(str(build.task_id), safe="")}/status'
-            response = requests.get(url, timeout=15.0)
+            response = requests.get(url, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_200_OK)
@@ -171,10 +176,14 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
 
         start = request.query_params.get('start', '0')
 
+        headers = {}
+        if request.auth:
+            headers['Authorization'] = f'Bearer {request.auth}'
+
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
             url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/build/{quote(str(build.task_id), safe="")}/logs'
-            response = requests.get(url, params={'start': start}, timeout=15.0)
+            response = requests.get(url, headers=headers, params={'start': start}, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_200_OK)
@@ -201,7 +210,7 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
             headers = {}
             if request.auth:
                 headers['Authorization'] = f'Bearer {request.auth}'
-            response = requests.post(url, headers=headers, timeout=15.0)
+            response = requests.post(url, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 build.published = True
@@ -230,7 +239,7 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
             headers = {}
             if request.auth:
                 headers['Authorization'] = f'Bearer {request.auth}'
-            response = requests.post(url, headers=headers, timeout=15.0)
+            response = requests.post(url, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 build.published = False
@@ -259,7 +268,7 @@ class BuildViewSet(viewsets.ModelViewSet, MigasViewSet):
             if request.auth:
                 headers['Authorization'] = f'Bearer {request.auth}'
 
-            response = requests.delete(url, headers=headers, timeout=15.0)
+            response = requests.delete(url, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
             if not response.ok:
                 logger.warning(
                     f'Manager deletion failed for build {build.id}. '

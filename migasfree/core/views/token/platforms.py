@@ -32,7 +32,7 @@ from rest_framework.response import Response
 from ....mixins import DatabaseCheckMixin
 from ...filters import PlatformFilter, ProjectFilter, StoreFilter
 from ...models import Platform, Project, Store
-from ...permissions import StrictDjangoModelPermissions
+from ...permissions import IsSuperUser, StrictDjangoModelPermissions
 from ...serializers import (
     PlatformSerializer,
     ProjectSerializer,
@@ -41,6 +41,9 @@ from ...serializers import (
     StoreWriteSerializer,
 )
 from .base import ExportViewSet, MigasViewSet
+
+logger = logging.getLogger('migasfree')
+MANAGER_REQUEST_TIMEOUT_SECONDS = 15.0
 
 
 @extend_schema(tags=['platforms'])
@@ -126,7 +129,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
         summary='Fetch the MGI templates catalog from the manager service',
         description='Retrieve a list of all MGI templates available in the catalog.',
     )
-    @action(detail=False, methods=['get'], url_path='templates')
+    @action(detail=False, methods=['get'], url_path='templates', permission_classes=[IsSuperUser])
     def templates(self, request):
         """Fetch the MGI templates catalog from the manager service."""
         headers = {}
@@ -136,18 +139,20 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
         try:
             base_url = settings.MIGASFREE_MANAGER_URL
             url = f'{base_url.rstrip("/")}/manager/v1/internal/mgi/projects/templates'
-            response = requests.get(url, headers=headers, timeout=15.0)
+            response = requests.get(url, headers=headers, timeout=MANAGER_REQUEST_TIMEOUT_SECONDS)
 
             if response.ok:
                 return Response(response.json(), status=status.HTTP_200_OK)
             else:
+                logger.warning('Manager templates error: HTTP %s %s', response.status_code, response.text)
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
+            logger.error('Could not connect to manager for templates: %s', e)
             return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
     def _perform_template_import(self, request, project, template_id, origin=None):
@@ -289,7 +294,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             },
         ),
     )
-    @action(detail=False, methods=['post'], url_path='templates/import')
+    @action(detail=False, methods=['post'], url_path='templates/import', permission_classes=[IsSuperUser])
     def template_import(self, request):
         template_id = request.data.get('template_id')
         project_name = request.data.get('project_name')
@@ -370,7 +375,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             fields={'project_id': serializers.IntegerField(help_text='The ID of the project to export')},
         ),
     )
-    @action(detail=False, methods=['post'], url_path='templates/export')
+    @action(detail=False, methods=['post'], url_path='templates/export', permission_classes=[IsSuperUser])
     def template_export(self, request):
         project_id = request.data.get('project_id')
 

@@ -434,6 +434,22 @@ class TestMgiAndPlatformManagerHardening(APITestCase):
         self.assertIn('..%2Fother%2Fpath', called_url)
         self.assertNotIn('internal connection string', str(resp.json()))
 
+    @patch('requests.get')
+    def test_project_templates_list_hides_manager_error_and_exception(self, mock_get):
+        mock_resp = mock_get.return_value
+        mock_resp.ok = False
+        mock_resp.status_code = 502
+        mock_resp.text = 'internal manager secret'
+        resp = self.client.get('/api/v1/token/projects/templates/')
+        self.assertEqual(resp.status_code, 502)
+        self.assertNotIn('details', resp.json())
+        self.assertNotIn('internal manager secret', str(resp.json()))
+
+        mock_get.side_effect = RuntimeError('secret db url')
+        resp_exc = self.client.get('/api/v1/token/projects/templates/')
+        self.assertEqual(resp_exc.status_code, 500)
+        self.assertEqual(resp_exc.json()['error'], 'Could not connect to manager')
+
 
 class TestR2M02SsrfAndUrlJoin(TestCase):
     def test_external_source_write_serializer_rejects_unsafe_url(self):

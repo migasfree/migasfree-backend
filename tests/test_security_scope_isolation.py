@@ -153,20 +153,24 @@ class TestScopeIsolationH02(APITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_project_templates_reject_out_of_scope_project(self):
+    def test_project_templates_reject_non_superuser(self):
+        self.assertEqual(
+            self.client.get('/api/v1/token/projects/templates/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
         export_resp = self.client.post(
             '/api/v1/token/projects/templates/export/',
             {'project_id': self.project_b.id},
             format='json',
         )
-        self.assertEqual(export_resp.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(export_resp.status_code, status.HTTP_403_FORBIDDEN)
 
         import_resp = self.client.post(
             '/api/v1/token/projects/templates/import/',
             {'template_id': 'debian-12', 'project_id': self.project_b.id},
             format='json',
         )
-        self.assertEqual(import_resp.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(import_resp.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_computer_replacement_partial_update_sync_and_delayed_scoped(self):
         rep_resp = self.client.post(
