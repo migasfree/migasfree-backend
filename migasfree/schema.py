@@ -21,8 +21,10 @@ from graphene_django.views import GraphQLView
 from graphql import GraphQLError
 from graphql.language.ast import FieldNode, FragmentDefinitionNode, InlineFragmentNode
 from graphql.validation import NoSchemaIntrospectionCustomRule, ValidationRule, specified_rules
+from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.throttling import UserRateThrottle
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 import migasfree.app_catalog.schema
@@ -76,7 +78,7 @@ class _MaxDepthValidationRule(ValidationRule):
 
         return max_child
 
-    def _count_fields(self, node, fragments, visiting):
+    def _count_fields(self, node, fragments, visiting, memo):
         selection_set = getattr(node, 'selection_set', None)
         if not selection_set:
             return 0
@@ -84,22 +86,29 @@ class _MaxDepthValidationRule(ValidationRule):
         total = 0
         for selection in selection_set.selections:
             if isinstance(selection, FieldNode):
-                if selection.name.value.startswith('__'):
+                if selection.name.value in ('__schema', '__type'):
                     continue
-                total += 1 + self._count_fields(selection, fragments, visiting)
+                total += 1 + self._count_fields(selection, fragments, visiting, memo)
             elif isinstance(selection, InlineFragmentNode):
-                total += self._count_fields(selection, fragments, visiting)
+                total += self._count_fields(selection, fragments, visiting, memo)
             elif hasattr(selection, 'name'):
                 frag_name = selection.name.value
                 if frag_name in visiting:
                     continue
-                frag = fragments.get(frag_name)
-                if frag:
-                    visiting.add(frag_name)
-                    try:
-                        total += self._count_fields(frag, fragments, visiting)
-                    finally:
-                        visiting.discard(frag_name)
+                if frag_name in memo:
+                    frag_count = memo[frag_name]
+                else:
+                    frag = fragments.get(frag_name)
+                    if frag:
+                        visiting.add(frag_name)
+                        try:
+                            frag_count = self._count_fields(frag, fragments, visiting, memo)
+                        finally:
+                            visiting.discard(frag_name)
+                        memo[frag_name] = min(frag_count, self.max_fields + 1)
+                    else:
+                        frag_count = 0
+                total += frag_count
             if total > self.max_fields:
                 return total
 
@@ -118,7 +127,7 @@ class _MaxDepthValidationRule(ValidationRule):
             )
             return
 
-        field_count = self._count_fields(node, fragments, set())
+        field_count = self._count_fields(node, fragments, set(), {})
         if field_count > self.max_fields:
             self.report_error(
                 GraphQLError(
@@ -163,6 +172,17 @@ class AuthenticatedGraphQLView(GraphQLView):
                 {'errors': [{'message': 'Authentication credentials were not provided.'}]},
                 status=401,
             )
+
+        throttle = UserRateThrottle()
+        if not throttle.allow_request(request, self):
+            wait = throttle.wait()
+            response = JsonResponse(
+                {'errors': [{'message': 'Request was throttled.'}]},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            if wait is not None:
+                response['Retry-After'] = str(int(wait))
+            return response
 
         return super().dispatch(request, *args, **kwargs)
 

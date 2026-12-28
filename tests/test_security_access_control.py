@@ -608,6 +608,29 @@ class TestGraphQLAuth(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('maximum allowed limit', str(response.json()['errors']))
 
+    def test_field_count_limit_blocks_typename_alias_spam(self):
+        aliases = ' '.join(f't{i}: __typename' for i in range(110))
+        response = self._post(f'{{ {aliases} }}', HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('maximum allowed limit', str(response.json()['errors']))
+
+    def test_fragment_bomb_with_typename_blocked_linearly(self):
+        frags = [f'fragment F{i} on Query {{ ...F{i + 1} ...F{i + 1} }}' for i in range(25)]
+        frags.append('fragment F25 on Query { __typename }')
+        query = f'query {{ ...F0 }} {" ".join(frags)}'
+        response = self._post(query, HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('maximum allowed limit', str(response.json()['errors']))
+
+    def test_graphql_rate_limit_returns_429(self):
+        with (
+            patch('migasfree.schema.UserRateThrottle.allow_request', return_value=False),
+            patch('migasfree.schema.UserRateThrottle.wait', return_value=42.0),
+        ):
+            response = self._post('{ allPlatforms { id } }', HTTP_AUTHORIZATION=f'Token {self.token.key}')
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(response['Retry-After'], '42')
+
     def test_user_without_view_permission_denied(self):
         limited = UserProfile.objects.create(
             username='gql_limited', email='gqll@example.com', password='StrongPassword!99', is_superuser=False
