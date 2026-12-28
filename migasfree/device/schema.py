@@ -33,25 +33,25 @@ from migasfree.schema_auth import get_authorized_user
 class CapabilityType(DjangoObjectType):
     class Meta:
         model = Capability
-        fields = '__all__'
+        fields = ('id', 'name')
 
 
 class ConnectionType(DjangoObjectType):
     class Meta:
         model = Connection
-        fields = '__all__'
+        fields = ('id', 'name', 'fields', 'device_type')
 
 
 class DeviceType(DjangoObjectType):
     class Meta:
         model = Device
-        fields = '__all__'
+        fields = ('id', 'name', 'model', 'connection', 'data', 'available_for_attributes')
 
 
 class DriverType(DjangoObjectType):
     class Meta:
         model = Driver
-        fields = '__all__'
+        fields = ('id', 'name', 'model', 'project', 'capability', 'packages_to_install')
 
 
 class LogicalDeviceType(DjangoObjectType):
@@ -59,7 +59,7 @@ class LogicalDeviceType(DjangoObjectType):
 
     class Meta:
         model = Logical
-        fields = '__all__'
+        fields = ('id', 'device', 'capability', 'alternative_capability_name', 'attributes')
 
     def resolve_name(self, info):
         return self.get_name()
@@ -68,19 +68,19 @@ class LogicalDeviceType(DjangoObjectType):
 class ManufacturerType(DjangoObjectType):
     class Meta:
         model = Manufacturer
-        fields = '__all__'
+        fields = ('id', 'name')
 
 
 class DeviceModelType(DjangoObjectType):
     class Meta:
         model = Model
-        fields = '__all__'
+        fields = ('id', 'name', 'manufacturer', 'device_type', 'connections')
 
 
 class DeviceTypeType(DjangoObjectType):
     class Meta:
         model = Type
-        fields = '__all__'
+        fields = ('id', 'name')
 
 
 class Query:

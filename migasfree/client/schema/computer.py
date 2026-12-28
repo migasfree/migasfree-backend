@@ -22,6 +22,7 @@ from migasfree.core.schema import AttributeType
 from migasfree.device.schema import LogicalDeviceType
 from migasfree.hardware.models import Node
 from migasfree.hardware.schema import HardwareNodeType
+from migasfree.schema_auth import get_authorized_user
 
 from .error import ErrorType
 from .fault import FaultType
@@ -39,25 +40,55 @@ class ComputerType(DjangoObjectType):
 
     class Meta:
         model = Computer
-        fields = '__all__'
+        fields = (
+            'id',
+            'uuid',
+            'status',
+            'name',
+            'fqdn',
+            'project',
+            'created_at',
+            'updated_at',
+            'ip_address',
+            'forwarded_ip_address',
+            'default_logical_device',
+            'last_hardware_capture',
+            'sync_start_date',
+            'sync_end_date',
+            'product',
+            'machine',
+            'cpu',
+            'ram',
+            'storage',
+            'disks',
+            'mac_address',
+            'comment',
+        )
 
     def resolve_devices(self, info):
+        get_authorized_user(info, 'device.view_logical')
         return self.logical_devices()
 
     def resolve_software_history(self, info):
+        get_authorized_user(info, 'client.view_packagehistory')
         return self.packagehistory_set.all()
 
     def resolve_faults(self, info):
+        get_authorized_user(info, 'client.view_fault')
         return self.fault_set.all()
 
     def resolve_errors(self, info):
+        get_authorized_user(info, 'client.view_error')
         return self.error_set.all()
 
     def resolve_attributes(self, info):
+        get_authorized_user(info, 'core.view_attribute')
         return self.sync_attributes.all()
 
     def resolve_tags(self, info):
+        get_authorized_user(info, 'core.view_attribute')
         return self.tags.all()
 
     def resolve_hardware(self, info):
+        get_authorized_user(info, 'hardware.view_node')
         return Node.objects.filter(computer=self, parent=None).first()

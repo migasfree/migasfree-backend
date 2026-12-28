@@ -23,10 +23,10 @@ from migasfree.core.models import Package
 class PackageType(DjangoObjectType):
     class Meta:
         model = Package
-        fields = '__all__'
+        fields = ('id', 'fullname', 'name', 'version', 'architecture', 'project', 'store')
 
 
 class PackageHistoryType(DjangoObjectType):
     class Meta:
         model = PackageHistory
-        fields = '__all__'
+        fields = ('id', 'computer', 'package', 'install_date', 'uninstall_date')

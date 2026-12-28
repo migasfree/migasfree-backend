@@ -28,19 +28,19 @@ from migasfree.hardware.models import (
 class HardwareCapabilityType(DjangoObjectType):
     class Meta:
         model = Capability
-        fields = '__all__'
+        fields = ('id', 'name', 'description')
 
 
 class HardwareConfigurationType(DjangoObjectType):
     class Meta:
         model = Configuration
-        fields = '__all__'
+        fields = ('id', 'name', 'value')
 
 
 class HardwareLogicalNameType(DjangoObjectType):
     class Meta:
         model = LogicalName
-        fields = '__all__'
+        fields = ('id', 'name')
 
 
 class HardwareNodeType(DjangoObjectType):
@@ -51,7 +51,28 @@ class HardwareNodeType(DjangoObjectType):
 
     class Meta:
         model = Node
-        fields = '__all__'
+        fields = (
+            'id',
+            'parent',
+            'level',
+            'width',
+            'name',
+            'class_name',
+            'enabled',
+            'claimed',
+            'description',
+            'vendor',
+            'product',
+            'version',
+            'serial',
+            'bus_info',
+            'physid',
+            'slot',
+            'size',
+            'capacity',
+            'clock',
+            'dev',
+        )
 
     def resolve_children(self, info):
         return self.child.all()

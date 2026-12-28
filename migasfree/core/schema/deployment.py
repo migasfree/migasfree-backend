@@ -22,6 +22,7 @@ from django.utils.translation import gettext as _
 from graphene_django import DjangoObjectType
 
 from migasfree.client.models import Computer
+from migasfree.schema_auth import get_authorized_user
 from migasfree.utils import time_horizon
 
 from ..models import Deployment, Domain, Schedule, ScheduleDelay
@@ -30,13 +31,13 @@ from ..models import Deployment, Domain, Schedule, ScheduleDelay
 class ScheduleType(DjangoObjectType):
     class Meta:
         model = Schedule
-        fields = '__all__'
+        fields = ('id', 'name', 'description')
 
 
 class DomainType(DjangoObjectType):
     class Meta:
         model = Domain
-        fields = '__all__'
+        fields = ('id', 'name', 'comment', 'included_attributes', 'excluded_attributes', 'tags')
 
 
 class DeploymentStatsType(graphene.ObjectType):
@@ -47,7 +48,34 @@ class DeploymentStatsType(graphene.ObjectType):
 class DeploymentType(DjangoObjectType):
     class Meta:
         model = Deployment
-        fields = '__all__'
+        fields = (
+            'id',
+            'enabled',
+            'name',
+            'slug',
+            'project',
+            'domain',
+            'comment',
+            'packages_to_install',
+            'packages_to_remove',
+            'schedule',
+            'start_date',
+            'auto_restart',
+            'default_preincluded_packages',
+            'default_included_packages',
+            'default_excluded_packages',
+            'source',
+            'base_url',
+            'options',
+            'suite',
+            'components',
+            'frozen',
+            'expire',
+            'included_attributes',
+            'excluded_attributes',
+            'available_packages',
+            'available_package_sets',
+        )
 
     timeline = graphene.JSONString()
     delays = graphene.Field(DeploymentStatsType)
@@ -65,8 +93,7 @@ class DeploymentType(DjangoObjectType):
             return None
 
         # Logic ported from provides_computers_by_delay
-        request = info.context
-        user = request.user
+        user = get_authorized_user(info, 'client.view_computer')
 
         rolling_date = deploy.start_date
         provided_data = []
@@ -84,7 +111,7 @@ class DeploymentType(DjangoObjectType):
 
         # Base value
         value = (
-            Computer.productive.scope(user.userprofile)
+            Computer.productive.scope(user)
             .filter(Q(sync_attributes__id__in=lst_attributes) & Q(project__id=deploy.project.id))
             .exclude(Q(sync_attributes__id__in=deploy.excluded_attributes.all()))
             .exclude(q_in_domain)
@@ -99,6 +126,8 @@ class DeploymentType(DjangoObjectType):
         len_delays = delays.count()
 
         for i, item in enumerate(delays):
+            if not item.duration or item.duration <= 0:
+                continue
             lst_att_delay = list(item.attributes.values_list('id', flat=True))
 
             start_horizon = datetime.strptime(str(time_horizon(rolling_date, 0)), date_format)
@@ -122,7 +151,7 @@ class DeploymentType(DjangoObjectType):
                     from django.db.models.functions import Mod
 
                     value += (
-                        Computer.productive.scope(user.userprofile)
+                        Computer.productive.scope(user)
                         .annotate(mod_duration=Mod('id', item.duration))
                         .filter(mod_duration=duration)
                         .filter(

@@ -547,6 +547,35 @@ class TestGraphQLAuth(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('Permission denied', str(response.json().get('errors', '')))
 
+    def test_no_reverse_relation_traversal_and_nested_computer_perms(self):
+        # Reverse relations must not be exposed on scoped/reference types
+        for query in (
+            '{ allSchedules { deploymentSet { id } } }',
+            '{ allPlatforms { projectSet { id } } }',
+            '{ allProjects { computerSet { id } } }',
+            '{ allComputers { attributes { computerSet { id } } } }',
+        ):
+            resp = self._post(query, HTTP_AUTHORIZATION=f'Token {self.token.key}')
+            self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, msg=query)
+
+        # Nested ComputerType resolvers require their own view_* permissions
+        limited = UserProfile.objects.create(
+            username='gql_comp_only', email='gqlco@example.com', password='StrongPassword!99', is_superuser=False
+        )
+        limited.user_permissions.add(Permission.objects.get(content_type__app_label='client', codename='view_computer'))
+        limited_token, _ = Token.objects.get_or_create(user=limited)
+        platform = Platform.objects.create(name='GQL-Lin')
+        project = Project.objects.create(name='gql-proj', pms='apt', architecture='amd64', platform=platform)
+        comp = Computer.objects.create(name='gql-pc', uuid=str(uuid.uuid4()), project=project)
+
+        for field in ('errors { id }', 'faults { id }', 'softwareHistory { id }', 'hardware { id }', 'devices { id }'):
+            resp = self._post(
+                f'{{ computer(id: "{comp.id}") {{ id {field} }} }}',
+                HTTP_AUTHORIZATION=f'Token {limited_token.key}',
+            )
+            self.assertEqual(resp.status_code, status.HTTP_200_OK, msg=field)
+            self.assertIn('Permission denied', str(resp.json().get('errors', '')), msg=field)
+
 
 class _WebsocketCommunicator(ApplicationCommunicator):
     def __init__(self, application, path):

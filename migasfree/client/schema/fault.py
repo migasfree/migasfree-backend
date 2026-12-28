@@ -22,10 +22,28 @@ from migasfree.client.models import Fault, FaultDefinition
 class FaultDefinitionType(DjangoObjectType):
     class Meta:
         model = FaultDefinition
-        fields = '__all__'
+        fields = (
+            'id',
+            'name',
+            'description',
+            'enabled',
+            'language',
+            'code',
+            'included_attributes',
+            'excluded_attributes',
+        )
 
 
 class FaultType(DjangoObjectType):
     class Meta:
         model = Fault
-        fields = '__all__'
+        fields = (
+            'id',
+            'created_at',
+            'computer',
+            'fault_definition',
+            'result',
+            'checked',
+            'project',
+            'synchronization',
+        )

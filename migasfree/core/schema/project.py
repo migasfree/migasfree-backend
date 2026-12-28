@@ -22,4 +22,4 @@ from migasfree.core.models import Project
 class ProjectType(DjangoObjectType):
     class Meta:
         model = Project
-        fields = '__all__'
+        fields = ('id', 'name', 'slug', 'pms', 'architecture', 'auto_register_computers', 'platform')

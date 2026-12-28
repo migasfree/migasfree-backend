@@ -30,31 +30,41 @@ from migasfree.schema_auth import get_authorized_user
 class CategoryType(DjangoObjectType):
     class Meta:
         model = Category
-        fields = '__all__'
+        fields = ('id', 'name')
 
 
 class ApplicationType(DjangoObjectType):
     class Meta:
         model = Application
-        fields = '__all__'
+        fields = (
+            'id',
+            'name',
+            'description',
+            'created_at',
+            'score',
+            'icon',
+            'level',
+            'category',
+            'available_for_attributes',
+        )
 
 
 class PackagesByProjectType(DjangoObjectType):
     class Meta:
         model = PackagesByProject
-        fields = '__all__'
+        fields = ('id', 'application', 'project', 'packages_to_install')
 
 
 class PolicyType(DjangoObjectType):
     class Meta:
         model = Policy
-        fields = '__all__'
+        fields = ('id', 'name', 'enabled', 'exclusive', 'comment', 'included_attributes', 'excluded_attributes')
 
 
 class PolicyGroupType(DjangoObjectType):
     class Meta:
         model = PolicyGroup
-        fields = '__all__'
+        fields = ('id', 'priority', 'policy', 'included_attributes', 'excluded_attributes', 'applications')
 
 
 class Query:
