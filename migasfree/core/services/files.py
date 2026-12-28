@@ -170,13 +170,18 @@ class SourceFileService:
                 remote.close()
 
     @staticmethod
+    def is_valid_resource(resource):
+        return bool(
+            resource
+            and re.match(r'^[a-zA-Z0-9_\-\+~/.]+$', resource)
+            and not resource.startswith('/')
+            and '//' not in resource
+            and '..' not in resource.split('/')
+        )
+
+    @staticmethod
     def handle_file_not_exists(source, resource, file_local, path, client_ip):
-        if (
-            not re.match(r'^[a-zA-Z0-9_\-\+~/.]+$', resource)
-            or resource.startswith('/')
-            or '//' in resource
-            or '..' in resource.split('/')
-        ):
+        if not SourceFileService.is_valid_resource(resource):
             logger.error('Invalid resource path: %s', resource)
             return HttpResponse(f'Invalid resource path: {escape(resource)}', status=status.HTTP_400_BAD_REQUEST)
 

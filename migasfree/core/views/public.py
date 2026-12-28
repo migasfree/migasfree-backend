@@ -25,7 +25,7 @@ from django.http import HttpResponse
 from django.utils.html import escape
 from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import permissions, status, views
-from rest_framework.decorators import action, permission_classes, throttle_classes
+from rest_framework.decorators import permission_classes, throttle_classes
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
@@ -141,8 +141,7 @@ class ServerInfoView(views.APIView):
 class GetSourceFileView(views.APIView):
     serializer_class = None
 
-    @action(methods=['head'], detail=False)
-    def exists(self, request, *args, **kwargs):
+    def head(self, request, *args, **kwargs):
         _path = request.path
         try:
             rel_path = _path.split('/src/', 1)[1]
@@ -164,8 +163,10 @@ class GetSourceFileView(views.APIView):
             resource = path.split(f'/src/{project_slug}/{settings.MIGASFREE_EXTERNAL_TRAILING_PATH}/{source_slug}/', 1)[
                 1
             ]
-            rel_path = path.split('/src/', 1)[1]
         except IndexError:
+            return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
+
+        if not SourceFileService.is_valid_resource(resource):
             return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -179,20 +180,29 @@ class GetSourceFileView(views.APIView):
             return HttpResponse(f'URL not exists: {escape(path)}', status=status.HTTP_404_NOT_FOUND)
 
         try:
-            file_local = safe_join(settings.MIGASFREE_PUBLIC_DIR, rel_path)
+            source_root = safe_join(
+                settings.MIGASFREE_PUBLIC_DIR,
+                project.slug,
+                settings.MIGASFREE_EXTERNAL_TRAILING_PATH,
+                source.slug,
+            )
+            file_local = safe_join(source_root, resource)
         except ValueError:
+            return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
+
+        if os.path.isdir(file_local):
             return HttpResponse('Invalid file path', status=status.HTTP_400_BAD_REQUEST)
 
         if (
             not file_local.endswith(tuple(project.get_pms().extensions))
             and not source.frozen
-            and os.path.exists(file_local)
+            and os.path.isfile(file_local)
             and (source.expire <= 0 or time.time() - os.path.getmtime(file_local) > source.expire * 60)
         ):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(file_local)  # expired metadata
 
-        if not os.path.exists(file_local) or os.path.getsize(file_local) == 0:
+        if not os.path.isfile(file_local) or os.path.getsize(file_local) == 0:
             return SourceFileService.handle_file_not_exists(
                 source, resource, file_local, path, get_client_ip(request)
             )

@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from migasfree.api_v4.api.packages import upload_server_package, upload_server_set
-from migasfree.core.models import Deployment, Package, Platform, Project, Store
+from migasfree.core.models import Deployment, ExternalSource, Package, Platform, Project, Store
 from migasfree.core.pms import tasks as pms_tasks
 from migasfree.core.pms.wpt import Wpt
 from migasfree.core.validators import MimetypeValidator
@@ -158,6 +158,29 @@ class TestGetSourceFileViewTraversal(TestCase):
             self.assertIn(res.status_code, (400, 404))
             res_head = self.client.head('/src/../../etc/passwd')
             self.assertIn(res_head.status_code, (400, 404))
+
+    def test_get_confines_existing_file_to_source_root_before_delete_or_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            platform = Platform.objects.create(name='R3-C05-Linux')
+            project = Project.objects.create(name='r3-c05-proj', pms='apt', architecture='amd64', platform=platform)
+            source = ExternalSource.objects.create(
+                name='r3-c05-src', project=project, base_url='http://example.invalid', expire=0, frozen=False
+            )
+            secret_file = os.path.join(tmp, 'secret.txt')
+            with open(secret_file, 'wb') as fh:
+                fh.write(b'do-not-read-or-delete')
+            src_dir = os.path.join(tmp, project.slug, 'EXTERNAL', source.slug)
+            os.makedirs(src_dir, exist_ok=True)
+            link_path = os.path.join(src_dir, 'escape.txt')
+            os.symlink(secret_file, link_path)
+
+            with override_settings(MIGASFREE_PUBLIC_DIR=tmp, MIGASFREE_EXTERNAL_TRAILING_PATH='EXTERNAL'):
+                res_dotdot = self.client.get(f'/src/{project.slug}/EXTERNAL/{source.slug}/../../../secret.txt')
+                self.assertIn(res_dotdot.status_code, (400, 404))
+                res_symlink = self.client.get(f'/src/{project.slug}/EXTERNAL/{source.slug}/escape.txt')
+                self.assertEqual(res_symlink.status_code, 400)
+
+            self.assertTrue(os.path.exists(secret_file))
 
 
 class TestWptTarSafety(TestCase):
