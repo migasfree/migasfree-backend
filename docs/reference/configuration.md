@@ -10,7 +10,7 @@ Configuration is managed via **Environment Variables**. These can be set in your
 
 | Variable | Description | Default | Required |
 | :--- | :--- | :--- | :--- |
-| `DJANGO_SETTINGS_MODULE` | Python path to settings module. Use `migasfree.settings.production` for deployment. | `migasfree.settings.development` | Yes (for prod) |
+| `DJANGO_SETTINGS_MODULE` | Python path to settings module. Use `migasfree.settings.production` for deployment (`compose.yaml` overrides to `development` locally). | `migasfree.settings.production` (`Dockerfile`) | Yes (for prod) |
 | `MIGASFREE_SECRET_KEY` | Secret key for cryptographic signing. **Keep this secret!** | (Insecure default) | **Yes** |
 | `DEBUG` | Enable debug mode. **Must be False in production.** | `False` (in prod) | No |
 | `ALLOWED_HOSTS` | Comma-separated list of valid hostnames. | `*` (development) | **Yes** |

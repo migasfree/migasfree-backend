@@ -144,7 +144,6 @@ app_name/
 │   ├── __init__.py        # Exports all models
 │   └── *.py               # Individual model files
 ├── permissions.py         # DRF permission classes
-├── resources.py           # django-import-export resources
 ├── routers.py             # DRF router configuration
 ├── serializers.py         # DRF serializers
 ├── tasks.py               # Celery tasks

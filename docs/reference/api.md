@@ -140,7 +140,7 @@ GET /api/v1/token/deployments/
 
 ### 📀 MGI Golden Images
 
-Manage Golden Image builds, configurations, and releases.
+Manage Golden Image builds, configurations, and releases. All `/api/v1/token/mgi/*` endpoints require `is_superuser`; `Flavour.password` is `write_only` and `Build.task_id` is `read_only`.
 
 ```url
 GET/POST/PATCH/DELETE /api/v1/token/mgi/configs/      # Manage MGI configuration templates
@@ -149,6 +149,17 @@ GET/POST/PATCH/DELETE /api/v1/token/mgi/releases/     # Manage versioned release
 POST                  /api/v1/token/mgi/releases/{id}/build/  # Trigger Golden Image build
 GET/POST/PATCH/DELETE /api/v1/token/mgi/builds/       # Track build history and logs
 ```
+
+### Remote Access Tunnel
+
+WebSocket tunneling (`/ws/tunnel/computers/{id}/`) uses short-lived single-use tickets instead of passing API tokens in the query string:
+
+```url
+GET  /api/v1/token/computers/{id}/remote-access/         # Check agent availability and services
+POST /api/v1/token/computers/{id}/remote-access/ticket/  # Issue single-use ticket (TTL 30s) for ssh/vnc/exec
+```
+
+Connect to `wss://<host>/ws/tunnel/computers/{id}/?ticket=<ticket>&service=<ssh|vnc|exec>` (optional `&user=<name>`). Requires an active user with `client.view_computer` (or `is_superuser`) and access to the computer's scope. Legacy `?token=` authentication is rejected.
 
 ### Devices & Peripherals
 
