@@ -735,6 +735,9 @@ class Computer(models.Model, MigasLink):
             models.Index(fields=['name']),
             GinIndex(fields=['mac_address'], opclasses=['gin_trgm_ops'], name='computer_mac_trgm_idx'),
         ]
+        permissions = [
+            ('remote_access_computer', _('Can open remote access tunnels to computer')),
+        ]
         db_table_comment = 'computers that have registered in the migasfree system'
 
 

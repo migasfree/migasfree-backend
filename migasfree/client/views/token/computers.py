@@ -45,10 +45,12 @@ from ....hardware.models import Node
 from ....hardware.serializers import NodeOnlySerializer
 from ....mixins import DatabaseCheckMixin
 from ....stats.utils import filter_computers_by_date
-from ....utils import replace_keys
+from ....utils import get_client_ip, replace_keys
 from ... import models, serializers
 from ...consumers import ALLOWED_TUNNEL_SERVICES, TUNNEL_TICKET_PREFIX, TUNNEL_TICKET_TTL_SECONDS
 from ...filters import ComputerFilter
+
+logger = logging.getLogger('migasfree')
 
 
 @extend_schema(tags=['computers'])
@@ -456,7 +458,8 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     def remote_access_ticket(self, request, pk=None):
         """Issue a single-use short-lived WebSocket ticket for remote access tunnels."""
         if not request.user.is_active or not (
-            request.user.is_superuser or request.user.has_perm('client.view_computer')
+            request.user.is_superuser
+            or (request.user.is_staff and request.user.has_perm('client.remote_access_computer'))
         ):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
@@ -473,6 +476,13 @@ class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
             f'{TUNNEL_TICKET_PREFIX}{ticket}',
             {'user_id': request.user.id, 'computer_id': computer.id, 'service': service},
             timeout=TUNNEL_TICKET_TTL_SECONDS,
+        )
+        logger.info(
+            'Remote access ticket issued: user_id=%s computer_id=%s service=%s client_ip=%s',
+            request.user.id,
+            computer.id,
+            service,
+            get_client_ip(request),
         )
         return Response(
             {'ticket': ticket, 'expires_in': TUNNEL_TICKET_TTL_SECONDS},

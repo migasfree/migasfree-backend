@@ -45,6 +45,9 @@ def consume_tunnel_ticket(ticket, computer_id, service):
 
 @database_sync_to_async
 def validate_user_scope(user, computer_id):
+    if not user.is_superuser and not (user.is_staff and user.has_perm('client.remote_access_computer')):
+        return False
+
     try:
         profile = UserProfile.objects.get(id=user.id)
         profile.check_scope(computer_id)

@@ -65,7 +65,9 @@ class TestRemoteAccessTicketEndpoint(APITestCase):
         self.comp_b.status = 'assigned'
         self.comp_b.save(update_fields=['status'])
 
-        self.user = UserProfile.objects.create(username='tunnel_user', email='tu@test.com', password='secret')
+        self.user = UserProfile.objects.create(
+            username='tunnel_user', email='tu@test.com', password='secret', is_staff=True
+        )
         attr_a, _ = ClientAttribute.objects.get_or_create(property_att=self.prop_cid, value=str(self.comp_a.id))
         self.comp_a.sync_attributes.add(attr_a)
         scope = Scope.objects.create(name='TunnelScopeA', user=self.user, domain=None)
@@ -75,7 +77,8 @@ class TestRemoteAccessTicketEndpoint(APITestCase):
 
         self.client.force_authenticate(user=self.user)
 
-    def test_requires_view_computer_permission(self):
+    def test_requires_remote_access_permission_and_staff(self):
+        # No permission
         resp = self.client.post(
             f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
             {'service': 'ssh'},
@@ -83,9 +86,32 @@ class TestRemoteAccessTicketEndpoint(APITestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
 
+        # view_computer alone must NOT allow issuing tunnel tickets (reader)
+        view_perm = Permission.objects.get(codename='view_computer')
+        self.user.user_permissions.add(view_perm)
+        resp_view_only = self.client.post(
+            f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
+            {'service': 'ssh'},
+            format='json',
+        )
+        self.assertEqual(resp_view_only.status_code, status.HTTP_403_FORBIDDEN)
+
+        # remote_access_computer without is_staff must NOT allow issuing tickets (migasfree-play)
+        remote_perm = Permission.objects.get(codename='remote_access_computer')
+        self.user.user_permissions.add(remote_perm)
+        self.user.is_staff = False
+        self.user.save(update_fields=['is_staff'])
+        resp_non_staff = self.client.post(
+            f'/api/v1/token/computers/{self.comp_a.id}/remote-access/ticket/',
+            {'service': 'ssh'},
+            format='json',
+        )
+        self.assertEqual(resp_non_staff.status_code, status.HTTP_403_FORBIDDEN)
+
     def test_issues_ticket_within_scope_and_blocks_out_of_scope_and_bad_service(self):
-        perm = Permission.objects.get(codename='view_computer')
-        self.user.user_permissions.add(perm)
+        view_perm = Permission.objects.get(codename='view_computer')
+        remote_perm = Permission.objects.get(codename='remote_access_computer')
+        self.user.user_permissions.add(view_perm, remote_perm)
 
         bad_scope = self.client.post(
             f'/api/v1/token/computers/{self.comp_b.id}/remote-access/ticket/',
@@ -133,8 +159,9 @@ class TestTunnelConsumerTickets(TransactionTestCase):
         )
         self.computer = Computer.objects.create(name='pc-ws', uuid='uuid-ws', project=self.project)
         self.user = UserProfile.objects.create(
-            username='ws_tunnel', email='wst@test.com', password='secret', is_active=True
+            username='ws_tunnel', email='wst@test.com', password='secret', is_active=True, is_staff=True
         )
+        self.user.user_permissions.add(Permission.objects.get(codename='remote_access_computer'))
 
     def _put_ticket(self, ticket, computer_id=None, service='ssh', user_id=None):
         cache.set(
@@ -191,5 +218,27 @@ class TestTunnelConsumerTickets(TransactionTestCase):
 
             c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-inactive&service=ssh')
             self.assertEqual(await c2.close_code_after_accept(), 4401)
+
+        asyncio.run(run())
+
+    def test_rejects_user_without_remote_access_permission_or_staff(self):
+        no_perm_user = UserProfile.objects.create(
+            username='ws_noperm', email='wsnp@test.com', password='secret', is_active=True, is_staff=True
+        )
+        no_perm_user.user_permissions.add(Permission.objects.get(codename='view_computer'))
+        self._put_ticket('tok-noperm', service='ssh', user_id=no_perm_user.id)
+
+        non_staff = UserProfile.objects.create(
+            username='ws_nonstaff', email='wsns@test.com', password='secret', is_active=True, is_staff=False
+        )
+        non_staff.user_permissions.add(Permission.objects.get(codename='remote_access_computer'))
+        self._put_ticket('tok-nonstaff', service='ssh', user_id=non_staff.id)
+
+        async def run():
+            c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-noperm&service=ssh')
+            self.assertEqual(await c1.close_code_after_accept(), 4003)
+
+            c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-nonstaff&service=ssh')
+            self.assertEqual(await c2.close_code_after_accept(), 4003)
 
         asyncio.run(run())

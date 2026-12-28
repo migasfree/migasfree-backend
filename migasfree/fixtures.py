@@ -213,7 +213,7 @@ def configure_default_users():
 
     domain_admin.permissions.clear()
     add_perms(domain_admin, ['core.scope', 'core.deployment'])
-    add_perms(domain_admin, ['client.computer'], perms=['view'])
+    add_perms(domain_admin, ['client.computer'], perms=['view', 'remote_access'])
     domain_admin.save()
 
     # default users
