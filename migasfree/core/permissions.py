@@ -47,3 +47,11 @@ class AuthenticatedReadModelPermissions(permissions.DjangoModelPermissions):
             return bool(request.user and request.user.is_authenticated)
 
         return super().has_permission(request, view)
+
+
+class StrictDjangoModelPermissions(permissions.DjangoModelPermissions):
+    perms_map = {
+        **permissions.DjangoModelPermissions.perms_map,
+        'GET': ['%(app_label)s.view_%(model_name)s'],
+        'HEAD': ['%(app_label)s.view_%(model_name)s'],
+    }

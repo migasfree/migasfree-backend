@@ -21,7 +21,7 @@ from django.utils.text import slugify
 from django.utils.translation import gettext
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema, inline_serializer
-from rest_framework import permissions, serializers, status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
@@ -29,6 +29,7 @@ from rest_framework.response import Response
 from ....mixins import DatabaseCheckMixin
 from ...filters import PlatformFilter, ProjectFilter, StoreFilter
 from ...models import Platform, Project, Store
+from ...permissions import StrictDjangoModelPermissions
 from ...serializers import (
     PlatformSerializer,
     ProjectSerializer,
@@ -51,7 +52,7 @@ from .base import ExportViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class PlatformViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Platform.objects.prefetch_related('project_set')
     serializer_class = PlatformSerializer
@@ -79,7 +80,7 @@ class PlatformViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Project.objects.select_related(
         'platform',
@@ -415,7 +416,7 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class StoreViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Store.objects.select_related(
         'project',

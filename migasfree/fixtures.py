@@ -101,6 +101,9 @@ def configure_default_users():
         'core.packageset',
         'client.packagehistory',
         'core.deployment',
+        'core.internalsource',
+        'core.externalsource',
+        'core.singularity',
         'core.store',
         'core.userprofile',
         'core.domain',
@@ -112,6 +115,10 @@ def configure_default_users():
         'client.synchronization',
         'core.platform',
         'core.property',
+        'core.serverproperty',
+        'core.clientproperty',
+        'core.serverattribute',
+        'core.clientattribute',
         'device.device',
         'device.connection',
         'device.driver',
@@ -229,7 +236,15 @@ def configure_default_users():
     user = UserProfile.objects.get(username='migasfree-play')
     user.is_staff = False
     user.save()
-    permissions = Permission.objects.filter(codename__in=['change_logical'], content_type__app_label='device')
+    permissions = Permission.objects.filter(
+        content_type__app_label='device', codename__in=['view_device', 'view_logical', 'change_logical']
+    ) | Permission.objects.filter(
+        content_type__app_label='client', codename='view_computer'
+    ) | Permission.objects.filter(
+        content_type__app_label='core', codename='view_attribute'
+    ) | Permission.objects.filter(
+        content_type__app_label='app_catalog', codename__in=['view_category', 'view_application']
+    )
     user.user_permissions.add(*permissions)
 
 

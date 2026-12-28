@@ -17,12 +17,13 @@
 from django.db.models import Prefetch
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, viewsets
+from rest_framework import viewsets
 from rest_framework.decorators import permission_classes
 
 from ....mixins import DatabaseCheckMixin
 from ...filters import ScheduleDelayFilter, ScheduleFilter
 from ...models import Attribute, Schedule, ScheduleDelay
+from ...permissions import StrictDjangoModelPermissions
 from ...serializers import (
     ScheduleDelaySerializer,
     ScheduleDelayWriteSerializer,
@@ -33,7 +34,7 @@ from .base import ExportViewSet, MigasViewSet
 
 
 @extend_schema(tags=['schedule-delays'])
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ScheduleDelayViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
     queryset = ScheduleDelay.objects.all()
     serializer_class = ScheduleDelaySerializer
@@ -70,7 +71,7 @@ class ScheduleDelayViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewS
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ScheduleViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Schedule.objects.prefetch_related(
         'delays',

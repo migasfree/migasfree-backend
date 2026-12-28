@@ -21,6 +21,7 @@ from django.conf import settings
 from django.contrib import auth
 from django.utils.translation import gettext
 from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import permissions as drf_permissions
 from rest_framework import serializers, status, views
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -100,6 +101,7 @@ def _is_ip_allowed_for_autoregister(ip_address):
 
 class ProjectKeysView(views.APIView):
     authentication_classes = ()
+    permission_classes = (drf_permissions.AllowAny,)
     throttle_classes = (ProjectKeysRateThrottle,)
     user = None
 
@@ -207,6 +209,7 @@ class ProjectKeysView(views.APIView):
 
 class RepositoriesKeysView(views.APIView):
     authentication_classes = ()
+    permission_classes = (drf_permissions.AllowAny,)
     serializer_class = None
 
     @extend_schema(

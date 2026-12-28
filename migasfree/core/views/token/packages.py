@@ -21,7 +21,7 @@ from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, parsers, permissions, status, viewsets
+from rest_framework import mixins, parsers, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
@@ -29,6 +29,7 @@ from ....mixins import DatabaseCheckMixin
 from ....utils import save_tempfile
 from ...filters import PackageFilter, PackageSetFilter
 from ...models import Package, PackageSet, Project, Store
+from ...permissions import StrictDjangoModelPermissions
 from ...pms import tasks
 from ...serializers import (
     PackageSerializer,
@@ -51,7 +52,7 @@ from .base import ExportViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class PackageViewSet(
     DatabaseCheckMixin,
     mixins.CreateModelMixin,
@@ -181,7 +182,7 @@ class PackageViewSet(
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = PackageSet.objects.select_related(
         'project',

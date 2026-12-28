@@ -17,10 +17,11 @@
 from django.db.models import Prefetch
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, viewsets
+from rest_framework import viewsets
 from rest_framework.decorators import permission_classes
 
 from ....core.models import Attribute
+from ....core.permissions import StrictDjangoModelPermissions
 from ....core.views import ExportViewSet, MigasViewSet
 from ....mixins import DatabaseCheckMixin
 from ... import models, serializers
@@ -32,7 +33,7 @@ from ...filters import FaultDefinitionFilter
     parameters=[OpenApiParameter(name='search', location=OpenApiParameter.QUERY, description='Fields: name', type=str)],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class FaultDefinitionViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = models.FaultDefinition.objects.all()
     serializer_class = serializers.FaultDefinitionSerializer

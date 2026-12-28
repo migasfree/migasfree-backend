@@ -41,16 +41,23 @@ class TestP0UserProfileSecurity(APITestCase):
         self.other_token, _ = Token.objects.get_or_create(user=self.other)
 
     def test_non_self_cannot_read_other_users_token(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
         self.client.force_authenticate(user=self.other)
         response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.admin.pk}))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()['token'], '')
 
     def test_user_can_read_own_token(self):
+        self.other.user_permissions.add(Permission.objects.get(codename='view_userprofile'))
         self.client.force_authenticate(user=self.other)
         response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.other.pk}))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()['token'], self.other_token.key)
+
+    def test_user_without_view_userprofile_gets_403(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.get(reverse('userprofile-detail', kwargs={'pk': self.admin.pk}))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_non_superuser_cannot_rotate_other_users_token(self):
         self.other.user_permissions.add(Permission.objects.get(codename='add_userprofile'))

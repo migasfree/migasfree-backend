@@ -16,9 +16,10 @@
 
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, viewsets
+from rest_framework import viewsets
 from rest_framework.decorators import permission_classes
 
+from ....core.permissions import StrictDjangoModelPermissions
 from ....core.views import ExportViewSet, MigasViewSet
 from ....mixins import DatabaseCheckMixin
 from ... import models, serializers
@@ -32,7 +33,7 @@ from ...filters import NotificationFilter
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class NotificationViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = models.Notification.objects.all()
     serializer_class = serializers.NotificationSerializer

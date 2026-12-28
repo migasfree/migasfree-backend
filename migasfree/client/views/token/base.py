@@ -14,14 +14,15 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-from rest_framework import permissions, viewsets
+from rest_framework import viewsets
 from rest_framework.decorators import permission_classes
 
+from ....core.permissions import StrictDjangoModelPermissions
 from ....core.views import ExportViewSet, MigasViewSet
 from ....mixins import DatabaseCheckMixin
 
 
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class BaseClientViewSet(
     DatabaseCheckMixin,
     viewsets.GenericViewSet,

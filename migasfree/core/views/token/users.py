@@ -19,7 +19,7 @@ from django.db.models import Prefetch
 from django.utils.translation import gettext
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, permissions, status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
@@ -32,6 +32,7 @@ from ...filters import (
     UserProfileFilter,
 )
 from ...models import Attribute, Domain, Scope, UserProfile
+from ...permissions import StrictDjangoModelPermissions
 from ...serializers import (
     ChangePasswordSerializer,
     DomainListSerializer,
@@ -62,7 +63,7 @@ from .base import ExportViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = UserProfile.objects.select_related(
         'domain_preference',
@@ -157,7 +158,7 @@ class UserProfileViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class GroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, ExportViewSet):
     queryset = Group.objects.prefetch_related(
         'user_set',
@@ -187,7 +188,7 @@ class GroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, ExportViewSet):
     methods=['GET'],
     tags=['accounts'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class PermissionViewSet(DatabaseCheckMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
     queryset = Permission.objects.all()
     serializer_class = PermissionSerializer
@@ -207,7 +208,7 @@ class PermissionViewSet(DatabaseCheckMixin, mixins.ListModelMixin, viewsets.Gene
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class DomainViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Domain.objects.prefetch_related(
         'included_attributes',
@@ -260,7 +261,7 @@ class DomainViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ScopeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Scope.objects.prefetch_related(
         'included_attributes',

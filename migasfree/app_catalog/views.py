@@ -18,12 +18,12 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import parsers, permissions, status, viewsets
+from rest_framework import parsers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from ..client.models import Computer
-from ..core.permissions import AuthenticatedReadModelPermissions
+from ..core.permissions import AuthenticatedReadModelPermissions, StrictDjangoModelPermissions
 from ..core.views import ExportViewSet, MigasViewSet
 from ..mixins import DatabaseCheckMixin
 from . import models, serializers
@@ -156,7 +156,7 @@ class PackagesByProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasV
     methods=['GET'],
 )
 class PolicyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
-    permission_classes = (permissions.DjangoModelPermissions,)
+    permission_classes = (StrictDjangoModelPermissions,)
     queryset = models.Policy.objects.prefetch_related(
         'included_attributes',
         'included_attributes__property_att',
@@ -182,7 +182,7 @@ class PolicyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Exp
 
 @extend_schema(tags=['catalog'])
 class PolicyGroupViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
-    permission_classes = (permissions.DjangoModelPermissions,)
+    permission_classes = (StrictDjangoModelPermissions,)
     queryset = models.PolicyGroup.objects.select_related(
         'policy',
     ).prefetch_related(

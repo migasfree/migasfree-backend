@@ -16,10 +16,11 @@
 
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import mixins, permissions, status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
+from ....core.permissions import StrictDjangoModelPermissions
 from ....core.views import ExportViewSet, MigasViewSet
 from ....mixins import DatabaseCheckMixin
 from ... import models, serializers
@@ -35,7 +36,7 @@ from ...filters import FaultFilter
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class FaultViewSet(
     DatabaseCheckMixin,
     mixins.ListModelMixin,

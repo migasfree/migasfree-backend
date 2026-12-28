@@ -18,7 +18,7 @@ from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, status, viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
@@ -46,6 +46,7 @@ from ...models import (
     ServerProperty,
     Singularity,
 )
+from ...permissions import StrictDjangoModelPermissions
 from ...serializers import (
     AttributeSerializer,
     AttributeSetSerializer,
@@ -76,7 +77,7 @@ from .base import ExportViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class SingularityViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Singularity.objects.all()
     serializer_class = SingularitySerializer
@@ -117,7 +118,7 @@ class SingularityViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class AttributeSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = AttributeSet.objects.all()
     serializer_class = AttributeSetSerializer
@@ -158,7 +159,7 @@ class AttributeSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSe
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class PropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Property.objects.prefetch_related('attribute_set')
     serializer_class = PropertySerializer
@@ -194,7 +195,7 @@ class PropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, E
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ServerPropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = ServerProperty.objects.filter(sort='server')
     serializer_class = ServerPropertySerializer
@@ -214,7 +215,7 @@ class ServerPropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasView
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ClientPropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = ClientProperty.objects.filter(sort__in=['client', 'basic'])
     serializer_class = ClientPropertySerializer
@@ -234,7 +235,7 @@ class ClientPropertyViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasView
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class AttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Attribute.objects.select_related(
         'property_att',
@@ -267,7 +268,7 @@ class AttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, 
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ServerAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = (
         ServerAttribute.objects.filter(property_att__sort='server')
@@ -337,7 +338,7 @@ class ServerAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasVie
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ClientAttributeViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = (
         ClientAttribute.objects.filter(property_att__sort__in=['client', 'basic'])

@@ -26,12 +26,13 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import exceptions, permissions, status, viewsets
+from rest_framework import exceptions, status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
 from ....app_catalog.models import Policy
 from ....core.models import Deployment
+from ....core.permissions import StrictDjangoModelPermissions
 from ....core.serializers import PlatformSerializer
 from ....core.views import ExportViewSet, MigasViewSet
 from ....device.models import Driver, Logical, Model
@@ -57,7 +58,7 @@ from ...filters import ComputerFilter
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ComputerViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = models.Computer.objects.all()
     serializer_class = serializers.ComputerSerializer

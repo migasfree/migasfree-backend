@@ -26,6 +26,7 @@ from rest_framework.throttling import UserRateThrottle
 from ..client.models import Computer
 from ..client.serializers import ComputerInfoSerializer
 from ..core.mixins import SafeConnectionMixin
+from ..core.permissions import StrictDjangoModelPermissions
 from ..core.views import MigasViewSet
 from ..mixins import DatabaseCheckMixin
 from . import serializers, tasks
@@ -34,7 +35,7 @@ from .models import Capability, Configuration, LogicalName, Node
 
 
 @extend_schema(tags=['hardware'])
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class HardwareViewSet(
     DatabaseCheckMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet, MigasViewSet
 ):

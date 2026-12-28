@@ -18,13 +18,14 @@ from django.utils.translation import gettext
 from django_redis import get_redis_connection
 from drf_spectacular.openapi import OpenApiParameter
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, status, viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
 from ....mixins import DatabaseCheckMixin
 from ...filters import DeploymentFilter
 from ...models import Deployment, ExternalSource, InternalSource, Project
+from ...permissions import StrictDjangoModelPermissions
 from ...pms import tasks
 from ...serializers import (
     DeploymentListSerializer,
@@ -52,7 +53,7 @@ from .base import ExportViewSet, MigasViewSet
     ],
     methods=['GET'],
 )
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class DeploymentViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, ExportViewSet):
     queryset = Deployment.objects.select_related(
         'project',
@@ -101,7 +102,7 @@ class DeploymentViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
 
 
 @extend_schema(tags=['deployments'])
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class InternalSourceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
     queryset = InternalSource.objects.select_related(
         'project',
@@ -217,7 +218,7 @@ class InternalSourceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasView
 
 
 @extend_schema(tags=['deployments'])
-@permission_classes((permissions.DjangoModelPermissions,))
+@permission_classes((StrictDjangoModelPermissions,))
 class ExternalSourceViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet):
     queryset = ExternalSource.objects.select_related(
         'project',
