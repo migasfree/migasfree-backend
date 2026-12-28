@@ -6,7 +6,7 @@ FROM python:3.11-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MIGASFREE_PROJECT_DIR=/app \
-    DJANGO_SETTINGS_MODULE=migasfree.settings.development
+    DJANGO_SETTINGS_MODULE=migasfree.settings.production
 
 WORKDIR /app
 
