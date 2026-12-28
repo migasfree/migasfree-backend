@@ -401,14 +401,16 @@ class ProjectViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet, Ex
             if response.ok:
                 return HttpResponse(response.content, content_type='application/json')
             else:
+                logging.getLogger('migasfree').warning(
+                    'Manager export error for project %s: HTTP %s %s', project_id, response.status_code, response.text
+                )
                 return Response(
-                    {'error': f'Manager responded with HTTP {response.status_code}', 'details': response.text},
+                    {'error': f'Manager responded with HTTP {response.status_code}'},
                     status=response.status_code,
                 )
         except Exception as e:
-            return Response(
-                {'error': f'Could not connect to manager: {e!s}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logging.getLogger('migasfree').error('Could not connect to manager for project %s export: %s', project_id, e)
+            return Response({'error': 'Could not connect to manager'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @extend_schema(tags=['stores'])
