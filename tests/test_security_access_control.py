@@ -29,7 +29,7 @@ from migasfree.core.models import (
     UserProfile,
 )
 from migasfree.core.serializers import UserProfileSerializer, UserProfileWriteSerializer
-from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, StatsConsumer
+from migasfree.stats.consumers import AUTH_FAILED_CLOSE_CODE, AUTH_FORBIDDEN_CLOSE_CODE, StatsConsumer
 
 
 class TestUserProfileSecurity(APITestCase):
@@ -466,7 +466,7 @@ class _WebsocketCommunicator(ApplicationCommunicator):
 class TestStatsConsumerAuth(TransactionTestCase):
     def setUp(self):
         self.user = UserProfile.objects.create(
-            username='ws_user', email='ws@example.com', password='StrongPassword!99', is_active=True
+            username='ws_user', email='ws@example.com', password='StrongPassword!99', is_active=True, is_staff=True
         )
         self.token, _ = Token.objects.get_or_create(user=self.user)
         self.jwt = str(AccessToken.for_user(self.user))
@@ -507,6 +507,25 @@ class TestStatsConsumerAuth(TransactionTestCase):
             msg = await communicator.receive_json_from()
             self.assertEqual(msg, {'type': 'auth_ok'})
             await communicator.disconnect()
+
+        asyncio.run(run())
+
+    def test_non_staff_user_closed_4403(self):
+        non_staff = UserProfile.objects.create(
+            username='ws_play', email='wsp@example.com', password='StrongPassword!99', is_active=True, is_staff=False
+        )
+        non_staff_token, _ = Token.objects.get_or_create(user=non_staff)
+
+        async def run():
+            communicator = _WebsocketCommunicator(StatsConsumer.as_asgi(), '/alerts/')
+            connected, _ = await communicator.connect()
+            self.assertTrue(connected)
+            await communicator.send_json_to({'type': 'auth', 'token': non_staff_token.key})
+            msg = await communicator.receive_json_from()
+            self.assertEqual(msg['type'], 'auth_error')
+            out = await communicator.receive_output()
+            self.assertEqual(out['type'], 'websocket.close')
+            self.assertEqual(out['code'], AUTH_FORBIDDEN_CLOSE_CODE)
 
         asyncio.run(run())
 

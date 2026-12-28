@@ -25,8 +25,11 @@ from rest_framework.authtoken.models import Token
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
+from migasfree.core.models.user_profile import UserProfile
+
 AUTH_TIMEOUT_SECONDS = 5
 AUTH_FAILED_CLOSE_CODE = 4401
+AUTH_FORBIDDEN_CLOSE_CODE = 4403
 
 
 @database_sync_to_async
@@ -56,6 +59,16 @@ def authenticate_token(token_str):
         pass
 
     return None
+
+
+@database_sync_to_async
+def is_authorized_for_global_alerts(user):
+    if user.is_superuser:
+        return True
+    if not user.is_staff:
+        return False
+    profile = UserProfile.objects.filter(pk=user.pk).first()
+    return bool(profile and profile.is_view_all())
 
 
 class StatsConsumer(AsyncJsonWebsocketConsumer):
@@ -104,6 +117,12 @@ class StatsConsumer(AsyncJsonWebsocketConsumer):
         if not user:
             await self.send_json({'type': 'auth_error', 'detail': 'Invalid token'})
             await self.close(code=AUTH_FAILED_CLOSE_CODE)
+            return
+
+        if not await is_authorized_for_global_alerts(user):
+            self._cancel_auth_timeout()
+            await self.send_json({'type': 'auth_error', 'detail': 'Forbidden'})
+            await self.close(code=AUTH_FORBIDDEN_CLOSE_CODE)
             return
 
         self._cancel_auth_timeout()
