@@ -20,7 +20,7 @@ import logging
 
 from django.conf import settings
 from django.contrib import auth
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 
 from ...client.models import Computer
 from ...client.views.public import _is_ip_allowed_for_autoregister
@@ -210,8 +210,12 @@ def register_computer(request, name, uuid, computer, data):
         project = Project.objects.select_related('platform').get(name=project_name)
 
         # Enforce IP allowlist for unauthenticated auto-registration
-        if not is_authenticated and settings.MIGASFREE_AUTOREGISTER and not _is_ip_allowed_for_autoregister(client_ip):
+        if not is_authenticated and not _is_ip_allowed_for_autoregister(client_ip):
             return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
+
+        # Block reactivation of unsubscribed computers
+        if computer and computer.status == 'unsubscribed':
+            return return_message(cmd, errmfs.error(errmfs.UNSUBSCRIBED_COMPUTER))
 
         # Check computer registration permissions (against existing computer's project on updates)
         target_project = computer.project if computer else project
@@ -226,7 +230,15 @@ def register_computer(request, name, uuid, computer, data):
         ):
             return return_message(cmd, errmfs.error(errmfs.CAN_NOT_REGISTER_COMPUTER))
 
+        # Enforce caller domain scope when updating an existing computer as authenticated non-superuser
+        if computer and is_authenticated and not user.is_superuser and hasattr(user, 'userprofile'):
+            try:
+                user.userprofile.check_scope(computer.id)
+            except PermissionDenied:
+                return return_message(cmd, errmfs.error(errmfs.USER_DOES_NOT_HAVE_PERMISSION))
+
         # Update or create computer
+        was_existing = computer is not None
         computer = is_computer_changed(computer, name, project, ip_address, uuid)
         if computer:
             computer.update_identification(name, fqdn, project, uuid, ip_address, client_ip)
@@ -237,8 +249,8 @@ def register_computer(request, name, uuid, computer, data):
         if project_created:
             add_notification_project(project, pms_name, computer)
 
-        # Add computer to user's domain preference
-        if user and hasattr(user, 'userprofile') and user.userprofile.domain_preference:
+        # Add newly created computer to user's domain preference
+        if not was_existing and user and hasattr(user, 'userprofile') and user.userprofile.domain_preference:
             user.userprofile.domain_preference.included_attributes.add(computer.get_cid_attribute())
 
         return return_message(cmd, get_keys_to_client(project.slug))

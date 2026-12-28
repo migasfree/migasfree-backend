@@ -1,5 +1,6 @@
 import json
 
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpRequest
 from django.test import TestCase, override_settings
@@ -8,7 +9,7 @@ from migasfree.api_v4 import errmfs
 from migasfree.api_v4.api import get_computer, register_computer, upload_computer_info
 from migasfree.api_v4.views.client_api import api_v4
 from migasfree.client.models import Computer
-from migasfree.core.models import Attribute, Platform, Project, Property, UserProfile
+from migasfree.core.models import Attribute, BasicProperty, Domain, Platform, Project, Property, UserProfile
 from migasfree.utils import uuid_change_format
 
 
@@ -262,3 +263,64 @@ class TestComputerAPI(TestCase):
         self.assertIn('Register failed', joined)
         self.assertNotIn('Register success', joined)
         self.assertNotIn('bad\r\nuser', joined)
+
+    def test_unsubscribed_scope_and_ip_allowlist_in_register_computer(self):
+        BasicProperty.objects.get_or_create(prefix='CID', defaults={'name': 'Computer ID'})
+        # 1. Unsubscribed computer cannot re-register
+        self.computer1.status = 'unsubscribed'
+        self.computer1.save(update_fields=['status'])
+        req = HttpRequest()
+        req.method = 'POST'
+        req.META['REMOTE_ADDR'] = '10.0.0.5'
+        with override_settings(MIGASFREE_AUTOREGISTER=True, MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=[]):
+            resp_unsub = register_computer(
+                req,
+                self.computer1.name,
+                self.computer1.uuid,
+                self.computer1,
+                {'username': '', 'password': '', 'platform': 'Linux', 'project': 'Vitalinux', 'pms': 'apt'},
+            )
+        self.assertEqual(resp_unsub['register_computer.return']['errmfs']['code'], errmfs.UNSUBSCRIBED_COMPUTER)
+
+        # 2. IP allowlist enforced even when global MIGASFREE_AUTOREGISTER=False and project allows it
+        self.computer1.status = 'intended'
+        self.computer1.save(update_fields=['status'])
+        self.computer1.project.auto_register_computers = True
+        self.computer1.project.save(update_fields=['auto_register_computers'])
+        with override_settings(
+            MIGASFREE_AUTOREGISTER=False,
+            MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=['192.168.100.0/24'],
+        ):
+            resp_ip = register_computer(
+                req,
+                'new-pc',
+                '12345678-0000-0000-0000-000000000088',
+                None,
+                {'username': '', 'password': '', 'platform': 'Linux', 'project': 'Vitalinux', 'pms': 'apt'},
+            )
+        self.assertEqual(resp_ip['register_computer.return']['errmfs']['code'], errmfs.CAN_NOT_REGISTER_COMPUTER)
+
+        # 3. Domain-scoped user cannot hijack out-of-scope computer into domain_preference
+        dom = Domain.objects.create(name='R3-H04-Dom')
+        scoped = UserProfile.objects.create_user(username='r3_h04_user', password='pw', is_superuser=False)
+        scoped.domains.add(dom)
+        scoped.domain_preference = dom
+        scoped.save()
+        scoped.user_permissions.add(Permission.objects.get(codename='change_computer'))
+        scoped.user_permissions.add(Permission.objects.get(codename='add_computer'))
+        with override_settings(MIGASFREE_AUTOREGISTER=False, MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS=[]):
+            resp_scope = register_computer(
+                req,
+                self.computer1.name,
+                self.computer1.uuid,
+                self.computer1,
+                {
+                    'username': 'r3_h04_user',
+                    'password': 'pw',
+                    'platform': 'Linux',
+                    'project': 'Vitalinux',
+                    'pms': 'apt',
+                },
+            )
+        self.assertEqual(resp_scope['register_computer.return']['errmfs']['code'], errmfs.USER_DOES_NOT_HAVE_PERMISSION)
+        self.assertEqual(dom.included_attributes.count(), 0)
