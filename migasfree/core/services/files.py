@@ -228,8 +228,6 @@ class SourceFileService:
             add_notification_get_source_file(error_msg, source, path, url, client_ip)
             return HttpResponse('Forbidden: Unsafe URL', status=status.HTTP_403_FORBIDDEN)
 
-        os.makedirs(os.path.dirname(file_local), exist_ok=True)
-
         remote_file = None
         stream_started = False
         try:
@@ -259,6 +257,8 @@ class SourceFileService:
                     return HttpResponse(
                         'Remote file exceeds maximum allowed size', status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
                     )
+
+            os.makedirs(os.path.dirname(file_local), exist_ok=True)
 
             response = StreamingHttpResponse(
                 SourceFileService.read_remote_chunks(file_local, remote_file),

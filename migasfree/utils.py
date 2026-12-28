@@ -59,14 +59,7 @@ def is_safe_url(url):
             ip_addr = ipaddress.ip_address(ip_str)
             candidates = (ip_addr, ip_addr.ipv4_mapped) if getattr(ip_addr, 'ipv4_mapped', None) else (ip_addr,)
             for candidate in candidates:
-                if (
-                    candidate.is_loopback
-                    or candidate.is_private
-                    or candidate.is_link_local
-                    or candidate.is_multicast
-                    or candidate.is_reserved
-                    or candidate.is_unspecified
-                ):
+                if not candidate.is_global or candidate.is_multicast:
                     return False
 
         return True
