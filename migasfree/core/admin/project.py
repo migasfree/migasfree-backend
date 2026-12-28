@@ -19,19 +19,16 @@ Project admin classes (Platform, Project, Store).
 """
 
 from django.contrib import admin
-from import_export.admin import ImportExportActionModelAdmin
 
 from ..forms import StoreForm
 from ..models import Platform, Project, Store
-from ..resources import ProjectResource
 from ..validators import validate_no_spaces
 
 admin.site.register(Platform)
 
 
 @admin.register(Project)
-class ProjectAdmin(ImportExportActionModelAdmin):
-    resource_class = ProjectResource
+class ProjectAdmin(admin.ModelAdmin):
     list_display = ('name', 'platform', 'pms', 'auto_register_computers')
     list_filter = (
         'platform',

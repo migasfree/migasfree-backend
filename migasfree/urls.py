@@ -75,9 +75,7 @@ safe_router.registry.extend(client_safe_router.registry)
 safe_router.registry.extend(hardware_safe_router.registry)
 
 urlpatterns = [
-    re_path(r'^admin/doc/', include('django.contrib.admindocs.urls')),
     re_path(r'^admin/', admin.site.urls),
-    re_path(r'^markdownx/', include('markdownx.urls')),
     re_path(r'^api/v1/token/', include(token_router.urls)),
     re_path(r'^api/v1/token/devices/', include(device_router.urls)),
     re_path(r'^api/v1/token/catalog/', include(catalog_router.urls)),
@@ -94,7 +92,6 @@ urlpatterns = [
     path('api/token/verify/', TokenVerifyView.as_view(), name='token_verify'),
     re_path(r'^rest-auth/', include('dj_rest_auth.urls')),
     re_path(r'^', include('django.contrib.auth.urls')),
-    # re_path(r'^auth/', include('djoser.urls')),
     path('api/schema/', EnglishSpectacularAPIView.as_view(), name='schema'),
     re_path(r'^docs/$', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
     # re_path(r'^redoc/$', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),

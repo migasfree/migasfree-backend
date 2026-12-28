@@ -1,5 +1,4 @@
 import django.db.models.deletion
-import markdownx.models
 from django.db import migrations, models
 
 import migasfree.app_catalog.models
@@ -54,7 +53,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='application',
             name='description',
-            field=markdownx.models.MarkdownxField(
+            field=models.TextField(
                 blank=True,
                 db_comment='application description',
                 help_text='markdown syntax allowed',

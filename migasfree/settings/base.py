@@ -91,9 +91,6 @@ ROOT_URLCONF = 'migasfree.urls'
 ASGI_APPLICATION = 'migasfree.asgi.application'
 WSGI_APPLICATION = 'migasfree.wsgi.application'
 
-# Django 3.2: The app label is not a valid Python identifier (hyphens in name)
-sys.modules['django_partial_content'] = __import__('django-partial-content')
-
 INSTALLED_APPS = (
     'daphne',
     'django.contrib.admin',
@@ -102,10 +99,8 @@ INSTALLED_APPS = (
     'django.contrib.postgres',
     'django.contrib.sessions',
     'django.contrib.humanize',
-    'django.contrib.admindocs',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'django_partial_content',
     'graphene_django',
     'rest_framework',
     'rest_framework.authtoken',
@@ -114,9 +109,6 @@ INSTALLED_APPS = (
     'dj_rest_auth',
     'django_filters',
     'corsheaders',
-    'djoser',
-    'import_export',
-    'markdownx',
     'channels',
     'migasfree.core',
     'migasfree.app_catalog',

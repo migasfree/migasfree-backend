@@ -24,7 +24,6 @@ from django.db.models import Count, Prefetch, Q
 from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
-from import_export.admin import ImportExportActionModelAdmin
 
 from ...client.models import Computer
 from ..models import (
@@ -34,7 +33,6 @@ from ..models import (
     Property,
     ServerAttribute,
 )
-from ..resources import AttributeResource
 
 
 class ClientAttributeFilter(SimpleListFilter):
@@ -52,7 +50,7 @@ class ClientAttributeFilter(SimpleListFilter):
 
 
 @admin.register(ClientAttribute)
-class ClientAttributeAdmin(ImportExportActionModelAdmin):
+class ClientAttributeAdmin(admin.ModelAdmin):
     list_display = ('id', 'property_att', 'value', 'description')
     list_select_related = ('property_att',)
     list_filter = (ClientAttributeFilter,)
@@ -65,7 +63,6 @@ class ClientAttributeAdmin(ImportExportActionModelAdmin):
         'property_att',
         'value',
     )
-    resource_class = AttributeResource
 
     def get_queryset(self, request):
         user = request.user.userprofile
@@ -96,7 +93,7 @@ class ServerAttributeFilter(SimpleListFilter):
 
 
 @admin.register(ServerAttribute)
-class ServerAttributeAdmin(ImportExportActionModelAdmin):
+class ServerAttributeAdmin(admin.ModelAdmin):
     list_display = ('value', 'description', 'property_att')
     fields = ('property_att', 'value', 'description', 'inflicted_computers')
     list_filter = (ServerAttributeFilter,)
@@ -106,7 +103,6 @@ class ServerAttributeAdmin(ImportExportActionModelAdmin):
     )
     search_fields = ('value', 'description')
     readonly_fields = ('inflicted_computers',)
-    resource_class = AttributeResource
 
     def get_queryset(self, request):
         user = request.user.userprofile
