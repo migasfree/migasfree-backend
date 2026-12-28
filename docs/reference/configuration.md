@@ -13,19 +13,22 @@ Configuration is managed via **Environment Variables**. These can be set in your
 | `DJANGO_SETTINGS_MODULE` | Python path to settings module. Use `migasfree.settings.production` for deployment (`compose.yaml` overrides to `development` locally). | `migasfree.settings.production` (`Dockerfile`) | Yes (for prod) |
 | `MIGASFREE_SECRET_KEY` | Secret key for cryptographic signing. **Keep this secret!** | (Insecure default) | **Yes** |
 | `DEBUG` | Enable debug mode. **Must be False in production.** | `False` (in prod) | No |
-| `ALLOWED_HOSTS` | Comma-separated list of valid hostnames. | `*` (development) | **Yes** |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated list of valid hostnames (`production.py`). | `localhost` | **Yes** |
+| `SECURE_HSTS_SECONDS` | HTTP Strict Transport Security `max-age` in seconds (`production.py`). Keep `0` until HTTPS is confirmed on all clients/subdomains. | `0` | No |
 | `FQDN` | Fully Qualified Domain Name of the server. Used for `ALLOWED_HOSTS` default logic. | `localhost` | Yes |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated trusted origins for CSRF protection. | `https://{FQDN}` | No |
 
 ### Database (PostgreSQL)
 
+In `migasfree.settings.production`, database connection parameters are read from environment variables:
+
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `MIGASFREE_DB_NAME` | Database name | `migasfree` |
-| `MIGASFREE_DB_USER` | Database user | `migasfree` |
-| `MIGASFREE_DB_PASSWORD` | Database password | `migasfree` |
-| `MIGASFREE_DB_HOST` | Database host | `localhost` |
-| `MIGASFREE_DB_PORT` | Database port | `5432` |
+| `POSTGRES_DB` | Database name | `migasfree_backend` |
+| `POSTGRES_USER` | Database user | `migasfree_backend` |
+| `POSTGRES_PASSWORD` | Database password (set via secret/env in production) | *(empty)* |
+| `POSTGRES_HOST` | Database host | *(empty)* |
+| `POSTGRES_PORT` | Database port | *(empty)* |
 
 ### Redis (Broker & Cache)
 
@@ -54,15 +57,15 @@ The parameters below are Python settings configured in the file referenced by `M
 
 | Setting | Description | Default |
 | :--- | :--- | :--- |
-| `MIGASFREE_AUTOREGISTER` | Enables zero-touch registration for **existing** projects on `/api/v1/public/keys/project/` without credentials. Set to `False` to require authenticated registration. | `True` |
-| `MIGASFREE_ALLOW_PROJECT_AUTOCREATE` | Allows anonymous callers to create **new** `Platform` and `Project` records (and generate RSA keys on disk) on `/api/v1/public/keys/project/`. Requires `MIGASFREE_AUTOREGISTER = True`. When `False`, only authenticated superusers or users holding both `core.add_project` and `core.add_platform` permissions can create projects via that endpoint. | `False` |
-| `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` | Optional list of CIDR strings (e.g., `['10.0.0.0/8', '192.168.0.0/16']`) restricting which client IPs may perform anonymous auto-registration. An empty list allows all networks (recommended when remote sites share NAT or dynamic IPs). When non-empty, anonymous requests from outside those CIDRs or with an invalid/missing IP are rejected with `403 Forbidden`. | `[]` |
+| `MIGASFREE_AUTOREGISTER` | Enables zero-touch registration for **existing** projects on `/api/v1/public/keys/project/` and legacy `api_v4` register/sync endpoints without credentials. Set to `False` to require authenticated registration. | `True` |
+| `MIGASFREE_ALLOW_PROJECT_AUTOCREATE` | Allows anonymous callers to create **new** `Platform` and `Project` records (and generate RSA keys on disk) on `/api/v1/public/keys/project/` and legacy `api_v4` endpoints. Requires `MIGASFREE_AUTOREGISTER = True`. When `False`, only authenticated superusers or users holding both `core.add_project` and `core.add_platform` permissions can create projects via those endpoints. | `False` |
+| `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` | Optional list of CIDR strings (e.g., `['10.0.0.0/8', '192.168.0.0/16']`) restricting which client IPs may perform anonymous auto-registration (v5 and `api_v4`). An empty list allows all networks (recommended when remote sites share NAT or dynamic IPs). When non-empty, anonymous requests from outside those CIDRs or with an invalid/missing IP are rejected with `403 Forbidden`. | `[]` |
 
 #### Alerts WebSocket & Throttling
 
 | Setting | Description | Default |
 | :--- | :--- | :--- |
-| `MIGASFREE_ALERTS_WS_REQUIRE_AUTH` | Requires first-message authentication on the `/alerts/` WebSocket before joining the `stats` broadcast group (closes with code `4401` on invalid token or after 5s timeout). Set to `False` only temporarily during a staggered upgrade with older `migasfree-frontend` builds. | `True` |
+| `MIGASFREE_ALERTS_WS_REQUIRE_AUTH` | Requires first-message authentication on the `/alerts/` WebSocket before joining the `stats` broadcast group (closes with code `4401` on invalid token or after 5s timeout, and `4403` if the authenticated user lacks global alerts access: must be `is_superuser` or `is_staff` with `is_view_all()`). Set to `False` only temporarily during a staggered upgrade with older `migasfree-frontend` builds. | `True` |
 | `MIGASFREE_NUM_PROXIES` | Number of trusted reverse proxies in front of the backend when parsing `X-Forwarded-For` in `get_client_ip()`. With `1`, the rightmost valid entry is used so clients cannot spoof left-hand values. Set to `0` to ignore `X-Forwarded-For` and always use `REMOTE_ADDR`. | `1` |
 | `REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['project_keys']` | Dedicated rate limit (`ProjectKeysRateThrottle`) applied to `/api/v1/public/keys/project/`. Sized higher than `anon` (`100/minute`) to avoid blocking bulk onboarding of offices or classrooms sharing a single NAT public IP. | `'120/minute'` |
 
@@ -114,6 +117,12 @@ export ALLOWED_HOSTS='migasfree.example.com,internal.migasfree.local'
 ### 2. HTTPS & Reverse Proxy
 
 In production, you should always run behind a reverse proxy (Nginx/HAProxy/Apache) that handles SSL termination. Ensure your proxy sets the `X-Forwarded-Proto: https` and `X-Forwarded-Host: <hostname>` headers so Django can properly detect HTTPS connections and the public domain (preconfigured via `SECURE_PROXY_SSL_HEADER` and `USE_X_FORWARDED_HOST` in `production.py`).
+
+`migasfree.settings.production` also enforces:
+- `SESSION_COOKIE_SECURE = True`
+- `CSRF_COOKIE_SECURE = True`
+- `CSRF_COOKIE_HTTPONLY = True`
+- `SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '0'))`
 
 #### 🔒 Strict SSL Verification for Remote Repositories
 

@@ -96,14 +96,19 @@ sequenceDiagram
     C->>S: WebSocket connect "/alerts/"
     S-->>C: accept (5s auth timeout, not subscribed yet)
     C->>S: {"type": "auth", "token": "<DRF Token or JWT>"}
-    alt Valid active user token
+    alt Valid active user token with global alerts access
         S-->>C: {"type": "auth_ok"}
         S-->>C: Real-time alerts broadcast
+    else Valid user lacking global alerts scope
+        S-->>C: {"type": "auth_error", "detail": "..."}
+        S->>C: close (code 4403)
     else Invalid token or timeout
         S-->>C: {"type": "auth_error", "detail": "..."}
         S->>C: close (code 4401)
     end
 ```
+
+Global alerts access requires either `is_superuser` or (`is_staff=True` and `UserProfile.is_view_all()`).
 
 ## 🛠️ Common Endpoints
 
@@ -114,9 +119,15 @@ Most management endpoints are available under the `/api/v1/token/` prefix (requi
 List and manage computers.
 
 ```url
-GET /api/v1/token/computers/
-GET /api/v1/token/computers/{id}/
+GET    /api/v1/token/computers/
+GET    /api/v1/token/computers/{id}/
+DELETE /api/v1/token/computers/{id}/software/inventory/  # is_superuser only (403 otherwise)
+DELETE /api/v1/token/computers/{id}/software/history/    # is_superuser only (403 otherwise)
 ```
+
+### Packages & Package Sets
+
+Package upload endpoints enforce MIME validation (`MimetypeValidator`), filename sanitization, and store-root path confinement. When metadata extraction is delegated to Celery, requests wait up to `PMS_TASK_TIMEOUT_SECONDS = 15` and return HTTP `504 Gateway Timeout` if the worker does not respond in time. Creating a `PackageSet` with uploaded files verifies that the target `Store` belongs to the specified `Project`.
 
 ### Projects
 
@@ -192,8 +203,8 @@ Migasfree provides a powerful **GraphQL API** designed to resolve complex hierar
 - **Endpoint**: `/graphql`
 - **Method**: `POST` (or `GET` for debugging in GraphiQL)
 - **Authentication**: Required (`Authorization: Token <key>`, `Authorization: Bearer <jwt>`, or Django session cookie). Unauthenticated or invalid requests return HTTP `401`.
-- **Authorization & Scoping**: Queries on scoped models (`Platform`, `Project`, `Deployment`, `Computer`, `Error`, `Package`, `FaultDefinition`, `PackagesByProject`, `Device`, `Logical`) are filtered by the authenticated user's `UserProfile` scope.
-- **Hardening**: Maximum query depth is `8` (`GRAPHQL_MAX_DEPTH`), and schema introspection is disabled when `DEBUG=False`.
+- **Authorization & Scoping**: Resolvers enforce Django `view_*` model permissions (`core`, `client`, `device`, `app_catalog`) via `get_authorized_user(info, perm)`. Queries on scoped models (`Platform`, `Project`, `Deployment`, `Computer`, `Error`, `Package`, `FaultDefinition`, `PackagesByProject`, `Device`, `Logical`, `Driver`, `Policy`, `PolicyGroup`) are filtered by the authenticated user's `UserProfile` scope.
+- **Hardening**: Maximum query depth is `8` (`GRAPHQL_MAX_DEPTH`), maximum expanded field count is `100` (`GRAPHQL_MAX_FIELDS`) with fragment cycle detection, and schema introspection is disabled when `DEBUG=False`.
 - **Explorer**: `/graphql` (GraphiQL is only available when `DEBUG=True` in development environments).
 
 It currently provides full type querying capabilities mimicking the REST architecture hierarchies for:
@@ -230,4 +241,5 @@ The `api_v4` application provides backward compatibility for **Migasfree Client 
 
 - **Endpoint**: `/api/`
 - **Mechanism**: POST request with a signed `message` file.
-- **Authentication**: Custom signature verification.
+- **Authentication**: Custom signature verification and `verify_mtls_identity()` on `API_PROJECT`.
+- **Auto-Registration**: Enforces `MIGASFREE_AUTOREGISTER`, `MIGASFREE_ALLOW_PROJECT_AUTOCREATE`, and `MIGASFREE_AUTOREGISTER_ALLOWED_NETWORKS` identically to v5, and blocks unauthenticated cross-project computer hijacking.
