@@ -18,8 +18,6 @@
 
 import logging
 import os
-import subprocess
-import tempfile
 from io import StringIO
 
 import django.core.management
@@ -27,27 +25,25 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.management import create_permissions
 from django.contrib.auth.models import Group, Permission
+from django.db import connection
 
 from .core.models import UserProfile
 
 logger = logging.getLogger('migasfree')
 
 
-def run(cmd):
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, shell=False) as process:
-        out, err = process.communicate()
-
-        return out, err
-
-
 def configure_user(name, groups=None):
-    user, _ = UserProfile.objects.get_or_create(username=name)
+    user, created = UserProfile.objects.get_or_create(username=name)
 
     user.username = name
     user.is_staff = True
     user.is_active = True
     user.is_superuser = name == 'admin'
-    user.set_password(name)
+    if created:
+        if settings.DEBUG:
+            user.set_password(name)
+        else:
+            user.set_unusable_password()
     user.save()
 
     if groups is not None:
@@ -257,18 +253,13 @@ def sequence_reset():
     for label in label_apps:
         django.core.management.call_command('sqlsequencereset', label, stdout=commands)
 
-    if settings.DATABASES.get('default').get('ENGINE') == 'django.db.backends.postgresql_psycopg2':
-        _filename = tempfile.mkstemp()[1]
-        with open(_filename, 'w', encoding='utf-8') as _file:
-            _file.write(commands.getvalue())
-            _file.flush()
-
-        cmd = ['su', 'postgres', '-c', f'psql {settings.DATABASES.get("default").get("NAME")} -f {_filename}', '-']
-        out, err = run(cmd)
-        if out != 0:
-            logger.error('Error resetting sequences: %s', err)
-
-        os.remove(_filename)
+    sql = commands.getvalue()
+    if sql:
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+        except Exception as exc:
+            logger.error('Error resetting sequences: %s', exc)
 
 
 def create_initial_data():
