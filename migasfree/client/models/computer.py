@@ -498,11 +498,12 @@ class Computer(models.Model, MigasLink):
         )
 
     @staticmethod
-    def count_by_attributes(attributes_id, project_id=None):
+    def count_by_attributes(attributes_id, project_id=None, user=None):
+        qs = Computer.objects.scope(user) if user else Computer.objects.all()
         if project_id:
-            return Computer.objects.filter(sync_attributes__id__in=attributes_id, project__id=project_id).count()
+            return qs.filter(sync_attributes__id__in=attributes_id, project__id=project_id).count()
 
-        return Computer.objects.filter(sync_attributes__id__in=attributes_id).count()
+        return qs.filter(sync_attributes__id__in=attributes_id).count()
 
     @staticmethod
     def productive_computers_by_platform(user):

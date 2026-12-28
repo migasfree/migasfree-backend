@@ -56,4 +56,8 @@ class AlertsViewSet(DatabaseCheckMixin, viewsets.ViewSet):
         ],
     )
     def list(self, request):
+        user = getattr(request.user, 'userprofile', None)
+        if not request.user.is_superuser and (not request.user.is_staff or not user or not user.is_view_all()):
+            return Response([], status=status.HTTP_200_OK)
+
         return Response(get_alerts(), status=status.HTTP_200_OK)

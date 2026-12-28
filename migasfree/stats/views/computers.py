@@ -456,7 +456,10 @@ class ComputerStatsViewSet(viewsets.ViewSet):
         attributes = request.query_params.getlist('attributes')
         project_id = request.query_params.get('project_id', None)
 
-        return Response(Computer.count_by_attributes(attributes, project_id), status=status.HTTP_200_OK)
+        return Response(
+            Computer.count_by_attributes(attributes, project_id, user=request.user.userprofile),
+            status=status.HTTP_200_OK,
+        )
 
     @extend_schema(
         description='Returns the number of new computers created per month within the given interval.',

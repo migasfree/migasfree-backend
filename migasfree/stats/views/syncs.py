@@ -70,7 +70,7 @@ class SyncStatsViewSet(EventProjectViewSet):
 
         key = 'migasfree:stats:years'
         if project_id:
-            get_object_or_404(Project, pk=project_id)
+            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
             key = f'migasfree:stats:{project_id}:years'
 
         con = get_redis_connection()
@@ -111,7 +111,7 @@ class SyncStatsViewSet(EventProjectViewSet):
 
         key = 'migasfree:stats:months'
         if project_id:
-            get_object_or_404(Project, pk=project_id)
+            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
             key = f'migasfree:stats:{project_id}:months'
 
         con = get_redis_connection()
@@ -172,7 +172,7 @@ class SyncStatsViewSet(EventProjectViewSet):
 
         key = 'migasfree:stats:days'
         if project_id:
-            get_object_or_404(Project, pk=project_id)
+            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
             key = f'migasfree:stats:{project_id}:days'
 
         con = get_redis_connection()
@@ -226,7 +226,7 @@ class SyncStatsViewSet(EventProjectViewSet):
 
         key = 'migasfree:stats:hours'
         if project_id:
-            get_object_or_404(Project, pk=project_id)
+            get_object_or_404(Project.objects.scope(request.user.userprofile), pk=project_id)
             key = f'migasfree:stats:{project_id}:hours'
 
         con = get_redis_connection()

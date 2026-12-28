@@ -255,3 +255,47 @@ class TestScopeIsolationH02(APITestCase):
             format='json',
         )
         self.assertEqual(patch_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_stats_endpoints_enforce_scope_and_permissions(self):
+        # Deployments stats
+        self.assertEqual(
+            self.client.get(f'/api/v1/token/stats/deployments/{self.deploy_b.id}/computers/assigned/').status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get(f'/api/v1/token/stats/deployments/{self.deploy_b.id}/timeline/').status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        mock_redis = MagicMock()
+        mock_redis.smembers.return_value = {str(self.comp_a.id), str(self.comp_b.id)}
+        with patch('migasfree.stats.views.deployments.get_redis_connection', return_value=mock_redis):
+            assigned_resp = self.client.get(
+                f'/api/v1/token/stats/deployments/{self.deploy_a.id}/computers/assigned/'
+            )
+            self.assertEqual(assigned_resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(assigned_resp.json(), [self.comp_a.id])
+
+        # Syncs, events, computers attributes/count
+        self.assertEqual(
+            self.client.get('/api/v1/token/stats/syncs/yearly/', {'project_id': self.project_b.id}).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get('/api/v1/token/stats/errors/by-day/', {'computer_id': self.comp_b.id}).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        attr_b = self.comp_b.get_cid_attribute()
+        count_resp = self.client.get('/api/v1/token/stats/computers/attributes/count/', {'attributes': attr_b.id})
+        self.assertEqual(count_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(count_resp.json(), 0)
+
+        # Alerts hidden from scoped user; MGI stats superuser-only
+        with patch('migasfree.stats.views.alerts.get_alerts', return_value=[{'msg': 'global'}]):
+            alerts_resp = self.client.get('/api/v1/token/stats/alerts/')
+            self.assertEqual(alerts_resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(alerts_resp.json(), [])
+
+        self.assertEqual(
+            self.client.get('/api/v1/token/stats/mgi/build-types/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )

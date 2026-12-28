@@ -259,7 +259,7 @@ class EventViewSet(viewsets.ViewSet):
         end_date_str = request.GET.get('end_date', timezone.localtime().strftime('%Y-%m-%d'))
         fmt = '%Y-%m-%d'
 
-        computer = get_object_or_404(Computer, pk=computer_id)
+        computer = get_object_or_404(Computer.objects.scope(user), pk=computer_id)
         if not start_date_str:
             start_date_str = timezone.localtime(computer.created_at).strftime(fmt)
 

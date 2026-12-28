@@ -21,16 +21,17 @@ from django.db.models import Count
 from django.db.models.functions import ExtractMonth, ExtractYear
 from django.utils.translation import gettext as _
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
-from rest_framework import permissions, status, viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
+from ...core.permissions import IsSuperUser
 from ...mgi.models import Build, Config, Flavour
 from .events import event_by_month, month_interval
 
 
 @extend_schema(tags=['stats'])
-@permission_classes((permissions.IsAuthenticated,))
+@permission_classes((IsSuperUser,))
 class MgiStatsViewSet(viewsets.ViewSet):
     serializer_class = None
 

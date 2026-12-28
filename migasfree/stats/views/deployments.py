@@ -38,28 +38,33 @@ class DeploymentStatsViewSet(viewsets.ViewSet):
     serializer_class = None
     queryset = Deployment.objects.none()
 
-    def _get_deployment_set(self, pk, key_suffix):
+    def _get_deployment_set(self, request, pk, key_suffix):
         """Helper to get Redis set members for a deployment."""
-        deploy = get_object_or_404(Deployment, pk=pk)
+        user = request.user.userprofile
+        deploy = get_object_or_404(Deployment.objects.scope(user), pk=pk)
         con = get_redis_connection()
         response = con.smembers(f'migasfree:deployments:{deploy.id}:{key_suffix}')
-        return list(map(int, response))
+        ids = list(map(int, response))
+        if ids and not user.is_view_all():
+            allowed = set(Computer.objects.scope(user).filter(id__in=ids).values_list('id', flat=True))
+            ids = [cid for cid in ids if cid in allowed]
+        return ids
 
     @action(methods=['get'], detail=True, url_path='computers/assigned')
     def assigned_computers(self, request, pk=None):
-        return Response(self._get_deployment_set(pk, 'computers'), status=status.HTTP_200_OK)
+        return Response(self._get_deployment_set(request, pk, 'computers'), status=status.HTTP_200_OK)
 
     @action(methods=['get'], detail=True, url_path='computers/status/ok')
     def computers_with_ok_status(self, request, pk=None):
-        return Response(self._get_deployment_set(pk, 'ok'), status=status.HTTP_200_OK)
+        return Response(self._get_deployment_set(request, pk, 'ok'), status=status.HTTP_200_OK)
 
     @action(methods=['get'], detail=True, url_path='computers/status/error')
     def computers_with_error_status(self, request, pk=None):
-        return Response(self._get_deployment_set(pk, 'error'), status=status.HTTP_200_OK)
+        return Response(self._get_deployment_set(request, pk, 'error'), status=status.HTTP_200_OK)
 
     @action(methods=['get'], detail=True)
     def timeline(self, request, pk=None):
-        deploy = get_object_or_404(Deployment, pk=pk)
+        deploy = get_object_or_404(Deployment.objects.scope(request.user.userprofile), pk=pk)
 
         con = get_redis_connection()
 
@@ -76,7 +81,7 @@ class DeploymentStatsViewSet(viewsets.ViewSet):
 
     @action(methods=['get'], detail=True, url_path='computers/delay')
     def provided_computers_by_delay(self, request, pk=None):
-        deploy = get_object_or_404(Deployment, pk=pk)
+        deploy = get_object_or_404(Deployment.objects.scope(request.user.userprofile), pk=pk)
         if not deploy.schedule:
             return Response(
                 {
