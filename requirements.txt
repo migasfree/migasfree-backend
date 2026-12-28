@@ -6,11 +6,12 @@
 #
 amqp==5.3.1
     # via kombu
+anyio==4.14.2
+    # via watchfiles
 asgiref==3.11.1
     # via
     #   channels
     #   channels-redis
-    #   daphne
     #   django
     #   django-cors-headers
     #   migasfree-backend (pyproject.toml)
@@ -18,12 +19,6 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-    #   service-identity
-    #   twisted
-autobahn==24.4.2
-    # via daphne
-automat==25.4.16
-    # via twisted
 billiard==4.2.4
     # via celery
 celery==5.6.3
@@ -46,22 +41,15 @@ click==8.3.2
     #   click-didyoumean
     #   click-plugins
     #   click-repl
+    #   uvicorn
 click-didyoumean==0.3.1
     # via celery
 click-plugins==1.1.1.2
     # via celery
 click-repl==0.3.0
     # via celery
-constantly==23.10.4
-    # via twisted
 cryptography==46.0.7
-    # via
-    #   autobahn
-    #   jwcrypto
-    #   pyopenssl
-    #   service-identity
-daphne==4.2.2
-    # via migasfree-backend (pyproject.toml)
+    # via jwcrypto
 dj-rest-auth==7.2.0
     # via migasfree-backend (pyproject.toml)
 django==5.2.15
@@ -108,17 +96,14 @@ graphql-relay==3.2.0
     # via
     #   graphene
     #   graphene-django
-hyperlink==21.0.0
-    # via
-    #   autobahn
-    #   twisted
+h11==0.16.0
+    # via uvicorn
+httptools==0.9.0
+    # via uvicorn
 idna==3.11
     # via
-    #   hyperlink
+    #   anyio
     #   requests
-    #   twisted
-incremental==24.11.0
-    # via twisted
 inflection==0.5.1
     # via drf-spectacular
 jsonschema==4.26.0
@@ -133,7 +118,6 @@ msgpack==1.1.2
     # via channels-redis
 packaging==26.2
     # via
-    #   incremental
     #   kombu
     #   migasfree-backend (pyproject.toml)
 promise==2.3
@@ -144,29 +128,24 @@ psutil==7.2.2
     # via migasfree-backend (pyproject.toml)
 psycopg2-binary==2.9.12
     # via migasfree-backend (pyproject.toml)
-pyasn1==0.6.3
-    # via
-    #   pyasn1-modules
-    #   service-identity
-pyasn1-modules==0.4.2
-    # via service-identity
 pycparser==3.0
     # via cffi
 pyjwt==2.12.1
     # via djangorestframework-simplejwt
-pyopenssl==26.0.0
-    # via twisted
 python-dateutil==2.9.0.post0
     # via
     #   celery
     #   graphene
     #   migasfree-backend (pyproject.toml)
+python-dotenv==1.2.5
+    # via uvicorn
 python-magic==0.4.27
     # via migasfree-backend (pyproject.toml)
 pyyaml==6.0.3
     # via
     #   drf-spectacular
     #   migasfree-backend (pyproject.toml)
+    #   uvicorn
 redis==8.0.1
     # via
     #   channels-redis
@@ -182,8 +161,6 @@ rpds-py==0.30.0
     # via
     #   jsonschema
     #   referencing
-service-identity==24.2.0
-    # via twisted
 six==1.17.0
     # via
     #   promise
@@ -192,15 +169,10 @@ sqlparse==0.5.5
     # via django
 text-unidecode==1.3
     # via graphene-django
-twisted[tls]==25.5.0
-    # via daphne
-txaio==25.12.2
-    # via autobahn
 typing-extensions==4.15.0
     # via
     #   graphene
     #   jwcrypto
-    #   twisted
 tzdata==2026.1
     # via kombu
 tzlocal==5.3.1
@@ -209,17 +181,20 @@ uritemplate==4.2.0
     # via drf-spectacular
 urllib3==2.6.3
     # via requests
+uvicorn[standard]==0.34.2
+    # via migasfree-backend (pyproject.toml)
+uvloop==0.24.0
+    # via uvicorn
 vine==5.1.0
     # via
     #   amqp
     #   celery
     #   kombu
+watchfiles==1.3.0
+    # via uvicorn
 wcwidth==0.6.0
     # via prompt-toolkit
 websockets==16.0
-    # via migasfree-backend (pyproject.toml)
-zope-interface==8.3
-    # via twisted
-
-# The following packages are considered to be unsafe in a requirements file:
-# setuptools
+    # via
+    #   migasfree-backend (pyproject.toml)
+    #   uvicorn

@@ -17,7 +17,7 @@ services:
 
   web:
     build: .
-    command: daphne -b 0.0.0.0 -p 8000 migasfree.asgi:application
+    command: uvicorn migasfree.asgi:application --lifespan off --host 0.0.0.0 --port 8000 --reload
     volumes:
       - .:/app
     ports:

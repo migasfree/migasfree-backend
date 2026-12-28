@@ -6,11 +6,12 @@
 #
 amqp==5.3.1
     # via kombu
+anyio==4.14.2
+    # via watchfiles
 asgiref==3.11.1
     # via
     #   channels
     #   channels-redis
-    #   daphne
     #   django
     #   django-cors-headers
     #   migasfree-backend (pyproject.toml)
@@ -18,12 +19,6 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-    #   service-identity
-    #   twisted
-autobahn==24.4.2
-    # via daphne
-automat==25.4.16
-    # via twisted
 billiard==4.2.4
     # via celery
 celery==5.6.3
@@ -48,34 +43,19 @@ click==8.3.2
     #   click-didyoumean
     #   click-plugins
     #   click-repl
+    #   uvicorn
 click-didyoumean==0.3.1
     # via celery
 click-plugins==1.1.1.2
     # via celery
 click-repl==0.3.0
     # via celery
-constantly==23.10.4
-    # via twisted
 coverage[toml]==7.13.5
     # via pytest-cov
 cryptography==46.0.7
-    # via
-    #   autobahn
-    #   jwcrypto
-    #   pyjwt
-    #   pyopenssl
-    #   service-identity
-daphne==4.2.2
-    # via migasfree-backend (pyproject.toml)
+    # via jwcrypto
 debugpy==1.8.20
     # via pytest-celery
-defusedxml==0.7.1
-    # via
-    #   odfpy
-    #   python3-openid
-    #   social-auth-core
-diff-match-patch==20241021
-    # via django-import-export
 dj-rest-auth==7.2.0
     # via migasfree-backend (pyproject.toml)
 django==5.2.15
@@ -86,19 +66,14 @@ django==5.2.15
     #   django-debug-toolbar
     #   django-extensions
     #   django-filter
-    #   django-import-export
-    #   django-markdownx
-    #   django-partial-content
     #   django-redis
     #   django-silk
     #   djangorestframework
     #   djangorestframework-simplejwt
-    #   djoser
     #   drf-spectacular
     #   drf-spectacular-sidecar
     #   graphene-django
     #   migasfree-backend (pyproject.toml)
-    #   social-auth-app-django
 django-cors-headers==4.9.0
     # via migasfree-backend (pyproject.toml)
 django-debug-toolbar==7.0.0
@@ -106,12 +81,6 @@ django-debug-toolbar==7.0.0
 django-extensions==4.1
     # via migasfree-backend (pyproject.toml)
 django-filter==25.2
-    # via migasfree-backend (pyproject.toml)
-django-import-export==4.4.1
-    # via migasfree-backend (pyproject.toml)
-django-markdownx==4.0.11
-    # via migasfree-backend (pyproject.toml)
-django-partial-content==0.9.4
     # via migasfree-backend (pyproject.toml)
 django-redis==7.0.0
     # via migasfree-backend (pyproject.toml)
@@ -121,27 +90,18 @@ djangorestframework==3.17.1
     # via
     #   dj-rest-auth
     #   djangorestframework-simplejwt
-    #   djoser
     #   drf-spectacular
     #   migasfree-backend (pyproject.toml)
 djangorestframework-simplejwt==5.5.1
-    # via
-    #   djoser
-    #   migasfree-backend (pyproject.toml)
-djoser==2.3.3
     # via migasfree-backend (pyproject.toml)
 docker==7.1.0
     # via
     #   pytest-celery
     #   pytest-docker-tools
-docutils==0.23
-    # via migasfree-backend (pyproject.toml)
 drf-spectacular==0.29.0
     # via migasfree-backend (pyproject.toml)
 drf-spectacular-sidecar==2026.7.1
     # via migasfree-backend (pyproject.toml)
-et-xmlfile==2.0.0
-    # via openpyxl
 gprof2dot==2025.4.14
     # via django-silk
 graphene==3.4.3
@@ -157,17 +117,14 @@ graphql-relay==3.2.0
     # via
     #   graphene
     #   graphene-django
-hyperlink==21.0.0
-    # via
-    #   autobahn
-    #   twisted
+h11==0.16.0
+    # via uvicorn
+httptools==0.9.0
+    # via uvicorn
 idna==3.11
     # via
-    #   hyperlink
+    #   anyio
     #   requests
-    #   twisted
-incremental==24.11.0
-    # via twisted
 inflection==0.5.1
     # via drf-spectacular
 iniconfig==2.3.0
@@ -182,28 +139,13 @@ kombu==5.6.2
     # via
     #   celery
     #   pytest-celery
-markdown==3.10.2
-    # via django-markdownx
-markuppy==1.18
-    # via migasfree-backend (pyproject.toml)
 msgpack==1.1.2
     # via channels-redis
-oauthlib==3.3.1
-    # via
-    #   requests-oauthlib
-    #   social-auth-core
-odfpy==1.4.1
-    # via migasfree-backend (pyproject.toml)
-openpyxl==3.1.5
-    # via migasfree-backend (pyproject.toml)
 packaging==26.2
     # via
-    #   incremental
     #   kombu
     #   migasfree-backend (pyproject.toml)
     #   pytest
-pillow==12.2.0
-    # via django-markdownx
 pluggy==1.6.0
     # via
     #   pytest
@@ -218,24 +160,14 @@ psutil==7.2.2
     #   pytest-celery
 psycopg2-binary==2.9.12
     # via migasfree-backend (pyproject.toml)
-pyasn1==0.6.3
-    # via
-    #   pyasn1-modules
-    #   service-identity
-pyasn1-modules==0.4.2
-    # via service-identity
 pycparser==3.0
     # via cffi
 pydot==4.0.1
     # via migasfree-backend (pyproject.toml)
 pygments==2.20.0
     # via pytest
-pyjwt[crypto]==2.12.1
-    # via
-    #   djangorestframework-simplejwt
-    #   social-auth-core
-pyopenssl==26.0.0
-    # via twisted
+pyjwt==2.12.1
+    # via djangorestframework-simplejwt
 pyparsing==3.3.2
     # via
     #   migasfree-backend (pyproject.toml)
@@ -259,14 +191,15 @@ python-dateutil==2.9.0.post0
     #   celery
     #   graphene
     #   migasfree-backend (pyproject.toml)
+python-dotenv==1.2.5
+    # via uvicorn
 python-magic==0.4.27
     # via migasfree-backend (pyproject.toml)
-python3-openid==3.2.0
-    # via social-auth-core
 pyyaml==6.0.3
     # via
     #   drf-spectacular
     #   migasfree-backend (pyproject.toml)
+    #   uvicorn
 redis==8.0.1
     # via
     #   channels-redis
@@ -280,47 +213,30 @@ requests==2.34.2
     # via
     #   docker
     #   migasfree-backend (pyproject.toml)
-    #   requests-oauthlib
-    #   social-auth-core
-requests-oauthlib==2.0.0
-    # via social-auth-core
 rpds-py==0.30.0
     # via
     #   jsonschema
     #   referencing
 ruff==0.15.20
     # via migasfree-backend (pyproject.toml)
-service-identity==24.2.0
-    # via twisted
 six==1.17.0
     # via
     #   promise
     #   python-dateutil
-social-auth-app-django==5.7.0
-    # via djoser
-social-auth-core==4.8.5
-    # via social-auth-app-django
 sqlparse==0.5.5
     # via
     #   django
     #   django-debug-toolbar
     #   django-silk
     #   migasfree-backend (pyproject.toml)
-tablib==3.9.0
-    # via django-import-export
 tenacity==9.1.4
     # via pytest-celery
 text-unidecode==1.3
     # via graphene-django
-twisted[tls]==25.5.0
-    # via daphne
-txaio==25.12.2
-    # via autobahn
 typing-extensions==4.15.0
     # via
     #   graphene
     #   jwcrypto
-    #   twisted
 tzdata==2026.1
     # via kombu
 tzlocal==5.3.1
@@ -331,21 +247,20 @@ urllib3==2.6.3
     # via
     #   docker
     #   requests
+uvicorn[standard]==0.34.2
+    # via migasfree-backend (pyproject.toml)
+uvloop==0.24.0
+    # via uvicorn
 vine==5.1.0
     # via
     #   amqp
     #   celery
     #   kombu
+watchfiles==1.3.0
+    # via uvicorn
 wcwidth==0.6.0
     # via prompt-toolkit
 websockets==16.0
-    # via migasfree-backend (pyproject.toml)
-xlrd==2.0.2
-    # via migasfree-backend (pyproject.toml)
-xlwt==1.3.0
-    # via migasfree-backend (pyproject.toml)
-zope-interface==8.3
-    # via twisted
-
-# The following packages are considered to be unsafe in a requirements file:
-# setuptools
+    # via
+    #   migasfree-backend (pyproject.toml)
+    #   uvicorn

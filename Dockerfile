@@ -54,4 +54,4 @@ USER migasfree
 EXPOSE 8000
 
 # Default command (can be overridden by compose)
-CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "migasfree.asgi:application"]
+CMD ["uvicorn", "migasfree.asgi:application", "--lifespan", "off", "--host", "0.0.0.0", "--port", "8000"]

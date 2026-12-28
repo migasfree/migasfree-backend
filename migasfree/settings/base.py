@@ -92,7 +92,6 @@ ASGI_APPLICATION = 'migasfree.asgi.application'
 WSGI_APPLICATION = 'migasfree.wsgi.application'
 
 INSTALLED_APPS = (
-    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -203,7 +202,7 @@ LOGGING = {
             'handlers': ['console'],
             'level': 'DEBUG',
         },
-        'daphne': {
+        'uvicorn': {
             'handlers': ['console'],
         },
     },
