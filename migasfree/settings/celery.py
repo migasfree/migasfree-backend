@@ -14,15 +14,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
+import os
+import ssl
 from datetime import timedelta
+from urllib.parse import quote
 
 from celery.schedules import crontab
 
-REDIS_HOST = 'localhost'
-REDIS_PORT = 6379
-REDIS_DB = 0
+REDIS_HOST = os.getenv('REDIS_HOST', 'localhost')
+REDIS_PORT = int(os.getenv('REDIS_PORT', '6379'))
+REDIS_DB = int(os.getenv('REDIS_DB', '0'))
+REDIS_PASSWORD = os.getenv('REDIS_PASSWORD', '')
+REDIS_USE_TLS = os.getenv('REDIS_USE_TLS', '').strip().lower() in ('1', 'true', 'yes')
 
-CELERY_BROKER_URL = f'redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}'
+_redis_scheme = 'rediss' if REDIS_USE_TLS else 'redis'
+_redis_auth = f':{quote(REDIS_PASSWORD, safe="")}@' if REDIS_PASSWORD else ''
+
+CELERY_BROKER_URL = f'{_redis_scheme}://{_redis_auth}{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}'
+if REDIS_USE_TLS:
+    CELERY_BROKER_USE_SSL = {'ssl_cert_reqs': ssl.CERT_REQUIRED}
+    CELERY_REDIS_BACKEND_USE_SSL = {'ssl_cert_reqs': ssl.CERT_REQUIRED}
 
 CELERY_ENABLE_UTC = True
 CELERY_TIMEZONE = 'Europe/Madrid'
@@ -72,18 +83,22 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+_channel_host = {
+    'host': REDIS_HOST,
+    'port': REDIS_PORT,
+    'socket_timeout': None,
+    'socket_connect_timeout': 5,
+}
+if REDIS_PASSWORD:
+    _channel_host['password'] = REDIS_PASSWORD
+if REDIS_USE_TLS:
+    _channel_host['ssl'] = True
+
 CHANNEL_LAYERS = {
     'default': {
         'BACKEND': 'channels_redis.core.RedisChannelLayer',
         'CONFIG': {
-            'hosts': [
-                {
-                    'host': REDIS_HOST,
-                    'port': REDIS_PORT,
-                    'socket_timeout': None,
-                    'socket_connect_timeout': 5,
-                }
-            ],
+            'hosts': [_channel_host],
         },
     }
 }

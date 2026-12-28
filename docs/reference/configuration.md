@@ -31,9 +31,11 @@ Configuration is managed via **Environment Variables**. These can be set in your
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `MIGASFREE_REDIS_HOST` | Redis host | `localhost` |
-| `MIGASFREE_REDIS_PORT` | Redis port | `6379` |
-| `MIGASFREE_REDIS_DB` | Redis DB index | `0` |
+| `REDIS_HOST` | Redis host | `localhost` |
+| `REDIS_PORT` | Redis port | `6379` |
+| `REDIS_DB` | Redis DB index | `0` |
+| `REDIS_PASSWORD` | Redis password (URL-encoded automatically for Celery, cache, and Channels) | *(empty)* |
+| `REDIS_USE_TLS` | Enable TLS (`rediss://`, `CERT_REQUIRED`) when set to `1`/`true`/`yes` | `False` |
 
 ### Migasfree Specific
 
