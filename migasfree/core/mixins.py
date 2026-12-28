@@ -30,6 +30,26 @@ from .models import Project
 
 logger = logging.getLogger('migasfree')
 
+_SENSITIVE_LOG_SUBSTRINGS = ('password', 'secret', 'token', 'private_key', 'authorization', 'api_key', 'ticket')
+_SENSITIVE_LOG_EXACT = frozenset({'key', 'pass', 'pwd', 'pri', 'privkey'})
+
+
+def _is_sensitive_key(key):
+    if not isinstance(key, str):
+        return False
+    lowered = key.lower()
+    return lowered in _SENSITIVE_LOG_EXACT or any(part in lowered for part in _SENSITIVE_LOG_SUBSTRINGS)
+
+
+def _redact_sensitive_data(data):
+    if isinstance(data, dict):
+        return {k: ('***REDACTED***' if _is_sensitive_key(k) else _redact_sensitive_data(v)) for k, v in data.items()}
+    if isinstance(data, list):
+        return [_redact_sensitive_data(item) for item in data]
+    if isinstance(data, tuple):
+        return tuple(_redact_sensitive_data(item) for item in data)
+    return data
+
 
 class SafeConnectionMixin:
     project = None
@@ -133,7 +153,8 @@ class SafeConnectionMixin:
         if claims in (gettext('Invalid Data'), gettext('Invalid Signature')) or not isinstance(claims, dict):
             raise PermissionDenied(claims if isinstance(claims, str) else _('Invalid Data'))
 
-        logger.debug('get_claims: %s', claims)
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug('get_claims: %s', _redact_sensitive_data(claims))
 
         return claims
 
@@ -147,7 +168,8 @@ class SafeConnectionMixin:
         if not self.project and not self.encrypt_key:
             raise ObjectDoesNotExist(_('No key to sign message'))
 
-        logger.debug('create_response: %s', data)
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug('create_response: %s', _redact_sensitive_data(data))
         if not self.encrypt_key:
             self.encrypt_key = f'{self.project.slug}.pub'
 

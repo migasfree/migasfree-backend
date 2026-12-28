@@ -18,6 +18,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from migasfree.app_catalog.models import Application, Category, PackagesByProject
 from migasfree.client.models import Computer
 from migasfree.core.admin import ServerAttributeAdmin, UserProfileAdmin
+from migasfree.core.mixins import SafeConnectionMixin
 from migasfree.core.models import (
     Domain,
     Platform,
@@ -508,3 +509,32 @@ class TestStatsConsumerAuth(TransactionTestCase):
             await communicator.disconnect()
 
         asyncio.run(run())
+
+
+class TestSafeConnectionLogRedaction(TestCase):
+    def test_get_claims_and_create_response_redact_sensitive_keys(self):
+        mixin = SafeConnectionMixin()
+        mixin.verify_key = 'dummy.pub'
+        mixin.encrypt_key = 'dummy.pub'
+        sensitive_payload = {
+            'username': 'admin',
+            'password': 'SuperSecretPassword!99',
+            'nested': {'api_token': 'tok-123', 'key': 'priv-key-bytes', 'keyboard': 'es'},
+        }
+
+        with (
+            patch('migasfree.core.mixins.secure.unwrap', return_value=sensitive_payload),
+            patch('migasfree.core.mixins.secure.wrap', return_value='wrapped'),
+            self.assertLogs('migasfree', level='DEBUG') as logs,
+        ):
+            claims = mixin.get_claims({'msg': 'abc', 'project': 'linux'})
+            mixin.create_response(sensitive_payload)
+
+        # Original return value must remain intact for callers
+        self.assertEqual(claims['password'], 'SuperSecretPassword!99')
+        joined = '\n'.join(logs.output)
+        self.assertNotIn('SuperSecretPassword!99', joined)
+        self.assertNotIn('tok-123', joined)
+        self.assertNotIn('priv-key-bytes', joined)
+        self.assertIn('***REDACTED***', joined)
+        self.assertIn("'keyboard': 'es'", joined)
