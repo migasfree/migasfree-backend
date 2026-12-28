@@ -211,6 +211,17 @@ class UserProfileSerializer(UserDetailsSerializer):
             'id',
             'token',
         )
+        read_only_fields = (
+            'pk',
+            'id',
+            'username',
+            'email',
+            'is_superuser',
+            'is_staff',
+            'is_active',
+            'last_login',
+            'date_joined',
+        )
 
 
 class ChangePasswordSerializer(serializers.Serializer):

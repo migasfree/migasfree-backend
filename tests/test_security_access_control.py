@@ -115,6 +115,28 @@ class TestUserProfileSecurity(APITestCase):
         Token.objects.get_or_create(user=self.admin)
         self.assertEqual(UserProfileSerializer(self.admin).data['token'], '')
 
+    def test_rest_auth_user_cannot_escalate_privileged_fields(self):
+        original_username = self.other.username
+        self.client.force_authenticate(user=self.other)
+        response = self.client.patch(
+            '/rest-auth/user/',
+            {
+                'username': 'renamed_admin',
+                'is_superuser': True,
+                'is_staff': True,
+                'is_active': False,
+                'first_name': 'Allowed',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.other.refresh_from_db()
+        self.assertEqual(self.other.username, original_username)
+        self.assertFalse(self.other.is_superuser)
+        self.assertFalse(self.other.is_staff)
+        self.assertTrue(self.other.is_active)
+        self.assertEqual(self.other.first_name, 'Allowed')
+
     def test_write_serializer_fails_closed_without_request_context(self):
         serializer = UserProfileWriteSerializer(
             instance=self.other,
