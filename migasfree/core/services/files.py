@@ -24,7 +24,7 @@ import tempfile
 from mimetypes import guess_type
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from wsgiref.util import FileWrapper
 
 from django.conf import settings
@@ -92,7 +92,7 @@ class _NoRedirectHandler(HTTPRedirectHandler):
         return None
 
 
-def _safe_urlopen(url, timeout=REMOTE_FETCH_TIMEOUT, max_redirects=MAX_REDIRECTS):
+def _safe_urlopen(url, timeout=REMOTE_FETCH_TIMEOUT, max_redirects=MAX_REDIRECTS, method='GET'):
     current_url = url
     opener = build_opener(_NoRedirectHandler, HTTPSHandler(context=ssl.create_default_context()))
 
@@ -101,7 +101,7 @@ def _safe_urlopen(url, timeout=REMOTE_FETCH_TIMEOUT, max_redirects=MAX_REDIRECTS
             raise URLError(f'Unsafe URL blocked: {current_url}')
 
         try:
-            return opener.open(current_url, timeout=timeout)
+            return opener.open(Request(current_url, method=method), timeout=timeout)
         except HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308):
                 location = exc.headers.get('Location')
@@ -171,7 +171,12 @@ class SourceFileService:
 
     @staticmethod
     def handle_file_not_exists(source, resource, file_local, path, client_ip):
-        if not re.match(r'^[a-zA-Z0-9_\-\+~/.]+$', resource) or '..' in resource.split('/'):
+        if (
+            not re.match(r'^[a-zA-Z0-9_\-\+~/.]+$', resource)
+            or resource.startswith('/')
+            or '//' in resource
+            or '..' in resource.split('/')
+        ):
             logger.error('Invalid resource path: %s', resource)
             return HttpResponse(f'Invalid resource path: {escape(resource)}', status=status.HTTP_400_BAD_REQUEST)
 

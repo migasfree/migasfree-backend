@@ -16,8 +16,7 @@
 
 import logging
 import os
-import ssl
-import urllib.request
+import urllib.error
 from datetime import datetime, timedelta
 from urllib.parse import urljoin
 
@@ -31,10 +30,12 @@ from ..client.models import Notification
 from ..utils import get_setting, is_safe_url, normalize_line_breaks
 from .decorators import unique_task
 from .models import Deployment, ScheduleDelay
+from .services.files import _safe_urlopen
 
 logger = logging.getLogger('celery')
 
 CELERY_BROKER_URL = get_setting('CELERY_BROKER_URL')
+EXTERNAL_HEAD_TIMEOUT_SECONDS = 30
 
 app = Celery('migasfree', broker=CELERY_BROKER_URL, backend=CELERY_BROKER_URL, fixups=[])
 
@@ -97,11 +98,7 @@ def remove_orphan_files_from_external_deployments():
                     continue
 
                 try:
-                    with urllib.request.urlopen(
-                        urllib.request.Request(url, method='HEAD'),
-                        context=ssl.create_default_context(),
-                        timeout=30,
-                    ) as response:
+                    with _safe_urlopen(url, timeout=EXTERNAL_HEAD_TIMEOUT_SECONDS, method='HEAD') as response:
                         headers = response.getheaders()
 
                         if response.status == requests.codes.not_found:

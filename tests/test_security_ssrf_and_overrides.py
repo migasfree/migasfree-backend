@@ -11,13 +11,15 @@ from urllib.error import HTTPError, URLError
 
 from django.core.cache import cache
 from django.test import RequestFactory, TestCase, override_settings
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.test import APITestCase
 
 from migasfree.api_v4.views.client_api import api_v4, is_register_rate_limited
 from migasfree.client.models import Computer, Error, Notification
-from migasfree.core.models import BasicProperty, ExternalSource, Platform, Project, UserProfile
+from migasfree.core.models import BasicProperty, Deployment, ExternalSource, Platform, Project, UserProfile
+from migasfree.core.serializers.deployment import ExternalSourceWriteSerializer
 from migasfree.core.services.files import SourceFileService, _safe_urlopen
+from migasfree.core.tasks import remove_orphan_files_from_external_deployments
 from migasfree.mgi.models import Build, Config, Flavour, Release
 from migasfree.mgi.serializers import BuildSerializer
 from migasfree.utils import get_client_ip, is_safe_url
@@ -429,3 +431,51 @@ class TestMgiAndPlatformManagerHardening(APITestCase):
         called_url = mock_get.call_args.args[0]
         self.assertIn('..%2Fother%2Fpath', called_url)
         self.assertNotIn('internal connection string', str(resp.json()))
+
+
+class TestR2M02SsrfAndUrlJoin(TestCase):
+    def test_external_source_write_serializer_rejects_unsafe_url(self):
+        serializer = ExternalSourceWriteSerializer()
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate_base_url('http://127.0.0.1/internal')
+        self.assertEqual(
+            serializer.validate_base_url('https://deb.debian.org/debian'),
+            'https://deb.debian.org/debian',
+        )
+
+    def test_handle_file_not_exists_rejects_leading_slash_and_double_slash(self):
+        class _DummySource:
+            base_url = 'https://deb.debian.org/debian'
+
+        for bad_resource in ('/etc/passwd', 'dists//stable/Release'):
+            resp = SourceFileService.handle_file_not_exists(_DummySource(), bad_resource, '/tmp/x', '/tmp', '1.2.3.4')
+            self.assertEqual(resp.status_code, 400)
+
+    @patch('migasfree.core.tasks._safe_urlopen')
+    @patch('migasfree.core.tasks.is_safe_url', return_value=True)
+    def test_remove_orphan_files_uses_safe_urlopen_head(self, _mock_safe, mock_urlopen):
+        platform = Platform.objects.create(name='SsrfTaskLinux')
+        project = Project.objects.create(name='ssrftask', pms='apt', architecture='amd64', platform=platform)
+        deploy = Deployment.objects.create(
+            name='ext1',
+            project=project,
+            source=Deployment.SOURCE_EXTERNAL,
+            base_url='https://deb.debian.org/debian',
+            frozen=False,
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, deploy.slug)
+            os.makedirs(repo_dir)
+            sample_file = os.path.join(repo_dir, 'test.deb')
+            with open(sample_file, 'wb') as f:
+                f.write(b'ok')
+
+            mock_resp = mock_urlopen.return_value.__enter__.return_value
+            mock_resp.status = 200
+            mock_resp.getheaders.return_value = [('Content-Length', '2')]
+
+            with patch.object(Deployment, 'path', return_value=repo_dir):
+                remove_orphan_files_from_external_deployments()
+
+            mock_urlopen.assert_called_once()
+            self.assertEqual(mock_urlopen.call_args.kwargs.get('method'), 'HEAD')

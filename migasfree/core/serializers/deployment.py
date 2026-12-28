@@ -23,7 +23,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from ...client.models import Computer
-from ...utils import cmp, to_list
+from ...utils import cmp, is_safe_url, to_list
 from ..models import Deployment, ExternalSource, InternalSource
 from ..pms import tasks
 from .domain import DomainInfoSerializer
@@ -323,6 +323,11 @@ class InternalSourceWriteSerializer(DeploymentWriteSerializer):
 
 
 class ExternalSourceWriteSerializer(DeploymentWriteSerializer):
+    def validate_base_url(self, value):
+        if value and not is_safe_url(value):
+            raise serializers.ValidationError(_('Invalid or unsafe URL'))
+        return value
+
     class Meta:
         model = ExternalSource
         fields = (
