@@ -175,20 +175,20 @@ class TestTunnelConsumerTickets(TransactionTestCase):
         )
 
     def test_ticket_is_single_use_and_quotes_username(self):
-        self._put_ticket('tok-once', service='ssh')
+        self._put_ticket('tok-once', service='vnc')
         mock_upstream = AsyncMock()
         mock_upstream.__aiter__.return_value = iter([])
 
         async def run():
             with patch('migasfree.client.consumers.websockets.connect', new=AsyncMock(return_value=mock_upstream)) as mc:
-                c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=ssh&user=admin%26x%3D1')
+                c1 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=vnc&user=pass%26x%3D1')
                 ok, _ = await c1.connect()
                 self.assertTrue(ok)
                 called_url = mc.call_args.args[0]
-                self.assertIn('?service=ssh&username=admin%26x%3D1', called_url)
+                self.assertIn('?service=vnc&username=pass%26x%3D1', called_url)
                 await c1.send_input({'type': 'websocket.disconnect', 'code': 1000})
 
-                c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=ssh')
+                c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-once&service=vnc')
                 code = await c2.close_code_after_accept()
                 self.assertEqual(code, 4401)
 
@@ -240,5 +240,23 @@ class TestTunnelConsumerTickets(TransactionTestCase):
 
             c2 = _TunnelCommunicator(self.computer.id, 'ticket=tok-nonstaff&service=ssh')
             self.assertEqual(await c2.close_code_after_accept(), 4003)
+
+        asyncio.run(run())
+
+    def test_rejects_invalid_ssh_username_and_allows_valid_username(self):
+        self._put_ticket('tok-good-user', service='ssh')
+
+        async def run():
+            for bad_user in ('-oProxyCommand=id', 'user@host', 'root;id', 'a' * 65):
+                c_bad = _TunnelCommunicator(self.computer.id, f'ticket=tok-unused&service=ssh&user={bad_user}')
+                self.assertEqual(await c_bad.close_code_after_accept(), 4000, msg=bad_user)
+
+            mock_ws = AsyncMock()
+            mock_ws.__aiter__.return_value = []
+            with patch('migasfree.client.consumers.websockets.connect', new=AsyncMock(return_value=mock_ws)) as mock_conn:
+                c_good = _TunnelCommunicator(self.computer.id, 'ticket=tok-good-user&service=ssh&user=admin_1.test-ok')
+                accepted, _ = await c_good.connect()
+                self.assertTrue(accepted)
+                self.assertIn('&username=admin_1.test-ok', mock_conn.call_args[0][0])
 
         asyncio.run(run())

@@ -1,4 +1,5 @@
 import asyncio
+import re
 import urllib.parse
 from contextlib import suppress
 
@@ -15,6 +16,8 @@ from migasfree.core.models.user_profile import UserProfile
 ALLOWED_TUNNEL_SERVICES = frozenset({'ssh', 'vnc', 'exec'})
 TUNNEL_TICKET_TTL_SECONDS = 30
 TUNNEL_TICKET_PREFIX = 'tunnel_ticket:'
+SSH_USERNAME_RE = re.compile(r'^[a-zA-Z0-9._][a-zA-Z0-9._-]{0,63}$')
+WS_CLOSE_BAD_REQUEST = 4000
 
 
 @database_sync_to_async
@@ -71,7 +74,12 @@ class TunnelConsumer(AsyncWebsocketConsumer):
 
         if not ticket or service not in ALLOWED_TUNNEL_SERVICES:
             await self.accept()
-            await self.close(code=4000)
+            await self.close(code=WS_CLOSE_BAD_REQUEST)
+            return
+
+        if service == 'ssh' and username and not SSH_USERNAME_RE.fullmatch(username):
+            await self.accept()
+            await self.close(code=WS_CLOSE_BAD_REQUEST)
             return
 
         user = await consume_tunnel_ticket(ticket, self.computer_id, service)
