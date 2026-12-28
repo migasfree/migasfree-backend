@@ -7,7 +7,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from migasfree.client.models import Computer, Fault, FaultDefinition
-from migasfree.core.models import Attribute, Platform, Project, Property, ServerAttribute, UserProfile
+from migasfree.core.models import Attribute, Deployment, Platform, Project, Property, ServerAttribute, UserProfile
 from migasfree.hardware.models import Node
 
 
@@ -246,8 +246,10 @@ class TestHardwareComputerViewSet(APITestCase):
     @unittest.mock.patch('migasfree.client.views.safe.computer.SafeComputerViewSet.create_response')
     def test_safe_tags_valid_list(self, mock_create_response, mock_get_claims):
         tag_prop = Property.objects.create(prefix='LOC', name='Location', enabled=True, kind='N', sort='server')
-        ServerAttribute.objects.create(property_att=tag_prop, value='office1')
+        tag_attr = ServerAttribute.objects.create(property_att=tag_prop, value='office1')
         Attribute.objects.get_or_create(pk=1, defaults={'property_att': tag_prop, 'value': 'All Systems'})
+        deploy = Deployment.objects.create(name='loc-deploy', project=self.project, enabled=True)
+        deploy.included_attributes.add(tag_attr)
 
         mock_get_claims.return_value = {'id': self.computer.pk, 'tags': ['LOC-office1']}
         mock_create_response.side_effect = lambda x: {'msg': x}

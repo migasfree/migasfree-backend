@@ -15,10 +15,12 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 from collections import defaultdict
+from datetime import datetime, time
 
 from django.db import models
 from django.db.models import Count
 from django.db.models.functions import ExtractMonth, ExtractYear
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
 from rest_framework import status, viewsets
@@ -178,10 +180,13 @@ class MgiStatsViewSet(viewsets.ViewSet):
         begin_date, end_date = month_interval(
             begin_month=request.query_params.get('begin', ''), end_month=request.query_params.get('end', '')
         )
+        begin_dt = begin_date if isinstance(begin_date, datetime) else datetime.combine(begin_date, time.min)
+        if timezone.is_naive(begin_dt):
+            begin_dt = timezone.make_aware(begin_dt)
 
         queryset = (
             Build.objects.scope(user)
-            .filter(started_at__gte=begin_date, started_at__isnull=False)
+            .filter(started_at__gte=begin_dt, started_at__isnull=False)
             .annotate(
                 year=ExtractYear('started_at'),
                 month=ExtractMonth('started_at'),

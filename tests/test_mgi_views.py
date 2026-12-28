@@ -55,7 +55,7 @@ class TestProjectTemplatesView(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         self.assertEqual(response.json()['error'], 'Manager responded with HTTP 500')
-        self.assertEqual(response.json()['details'], 'Internal error on manager')
+        self.assertNotIn('details', response.json())
 
     @patch('requests.get')
     def test_get_templates_exception(self, mock_get):
@@ -66,7 +66,7 @@ class TestProjectTemplatesView(APITestCase):
         response = self.client.get(url)
 
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
-        self.assertIn('Could not connect to manager: Connection refused', response.json()['error'])
+        self.assertEqual(response.json()['error'], 'Could not connect to manager')
 
     def test_get_templates_unauthorized(self):
         self.client.force_authenticate(user=None)
