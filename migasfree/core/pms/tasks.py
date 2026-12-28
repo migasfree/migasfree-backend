@@ -22,7 +22,7 @@ import redis
 from celery import Celery
 from celery.signals import task_postrun
 
-from ...utils import get_setting
+from ...utils import get_setting, safe_join, sanitize_filename
 from ..decorators import unique_task
 from . import get_pms
 
@@ -47,9 +47,10 @@ def symlink(source_path, target_path, name):
     name: migasfree-play_1.8.1_amd64.deb
     """
 
-    target = os.path.join(source_path, name)
+    safe_name = sanitize_filename(name)
+    target = safe_join(source_path, safe_name)
     if not os.path.lexists(target):
-        os.symlink(os.path.join(target_path, name), target)
+        os.symlink(os.path.join(target_path, safe_name), target)
 
 
 @app.task(time_limit=120, soft_time_limit=90)
@@ -76,25 +77,29 @@ def create_repository_metadata(self, payload):
     con.hset(f'migasfree:repos:{deployment_id}', mapping={'name': deployment['name'], 'project': project['name']})
     con.sadd('migasfree:watch:repos', deployment_id)
 
-    tmp_path = os.path.join(
+    project_slug = sanitize_filename(project['slug'])
+    deployment_slug = sanitize_filename(deployment['slug'])
+    tmp_path = safe_join(
         MIGASFREE_PUBLIC_DIR,
-        project['slug'],
-        os.path.join(MIGASFREE_TMP_TRAILING_PATH, '/'.join(pms.relative_path.split('/')[1:])),
-        deployment['slug'],
+        project_slug,
+        MIGASFREE_TMP_TRAILING_PATH,
+        *pms.relative_path.split('/')[1:],
+        deployment_slug,
     )
     stores_path = os.path.join(
-        '../' * (len(os.path.join(project['slug'], pms.relative_path).split('/')) + 1), MIGASFREE_STORE_TRAILING_PATH
+        '../' * (len(os.path.join(project_slug, pms.relative_path).split('/')) + 1), MIGASFREE_STORE_TRAILING_PATH
     )  # IMPORTANT! -> IS RELATIVE
 
-    repository_path = os.path.join(MIGASFREE_PUBLIC_DIR, project['slug'], pms.relative_path, deployment['slug'])
+    repository_path = safe_join(MIGASFREE_PUBLIC_DIR, project_slug, pms.relative_path, deployment_slug)
 
-    pkg_tmp_path = os.path.join(tmp_path, pms.components)
+    pkg_tmp_path = safe_join(tmp_path, pms.components)
     if not os.path.exists(pkg_tmp_path):
         os.makedirs(pkg_tmp_path)
 
     # Symlinks for packages
     for package in deployment['available_packages']:
-        symlink(pkg_tmp_path, os.path.join(stores_path, package['store']['name']), package['fullname'])
+        store_slug = sanitize_filename(package['store'].get('slug') or package['store']['name'])
+        symlink(pkg_tmp_path, os.path.join(stores_path, store_slug), package['fullname'])
 
     # Metadata in TMP
     logger.info(
@@ -139,9 +144,10 @@ def remove_repository_metadata(payload):
     """
     project = payload['project']
     pms = get_pms(project['pms'])
-    slug = payload['slug']
+    project_slug = sanitize_filename(project['slug'])
+    slug = sanitize_filename(payload['slug'])
 
-    deployment_path = os.path.join(MIGASFREE_PUBLIC_DIR, project['slug'], pms.relative_path, slug)
+    deployment_path = safe_join(MIGASFREE_PUBLIC_DIR, project_slug, pms.relative_path, slug)
     if os.path.exists(deployment_path):
         shutil.rmtree(deployment_path, ignore_errors=True)
 

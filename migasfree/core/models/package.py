@@ -48,8 +48,14 @@ class DomainPackageManager(models.Manager):
 
 class PackageManager(DomainPackageManager):
     def create(self, fullname, name, version, architecture, project, store, file_=None):
+        fullname = sanitize_filename(fullname)
         if store and file_:
-            Package.handle_uploaded_file(file_, os.path.join(Store.path(project.slug, store.slug), fullname))
+            store_dir = Store.path(project.slug, store.slug)
+            Package.handle_uploaded_file(
+                file_,
+                Package.path(project.slug, store.slug, fullname),
+                allowed_base=store_dir,
+            )
 
         if Package.objects.filter(fullname=fullname, project=project).exists() and store and file_:
             package = Package.objects.get(fullname=fullname, project=project)
@@ -159,11 +165,11 @@ class Package(models.Model, MigasLink):
         return (name, version, arch)
 
     @staticmethod
-    def handle_uploaded_file(f, target):
-        base_real = os.path.realpath(settings.MIGASFREE_PUBLIC_DIR)
+    def handle_uploaded_file(f, target, allowed_base=None):
+        base_real = os.path.realpath(allowed_base or settings.MIGASFREE_PUBLIC_DIR)
         target_real = os.path.realpath(target)
         if os.path.commonpath([base_real, target_real]) != base_real or target_real == base_real:
-            raise ValueError('Target path escapes public directory')
+            raise ValueError('Target path escapes allowed directory')
 
         path = os.path.dirname(target_real)
         if not os.path.isdir(path):
@@ -254,8 +260,8 @@ class Package(models.Model, MigasLink):
 
             if previous_store:
                 shutil.move(
-                    self.path(self.project.slug, previous_store, self.name),
-                    self.path(self.project.slug, self.store, self.name),
+                    self.path(self.project.slug, previous_store, self.fullname),
+                    self.path(self.project.slug, self.store.slug, self.fullname),
                 )
 
     def update_package_data(self, name, version, architecture):

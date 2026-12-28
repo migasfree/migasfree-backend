@@ -443,7 +443,7 @@ class Deployment(models.Model, MigasLink):
                     {
                         'id': pkg.id,
                         'fullname': pkg.fullname,
-                        'store': {'name': pkg.store.name},
+                        'store': {'name': pkg.store.name, 'slug': pkg.store.slug},
                     }
                 )
 

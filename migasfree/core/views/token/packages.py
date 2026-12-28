@@ -27,7 +27,7 @@ from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 
 from ....mixins import DatabaseCheckMixin
-from ....utils import save_tempfile
+from ....utils import sanitize_filename, save_tempfile
 from ...filters import PackageFilter, PackageSetFilter
 from ...models import Package, PackageSet, Project, Store
 from ...permissions import StrictDjangoModelPermissions
@@ -92,6 +92,13 @@ class PackageViewSet(
 
         if 'fullname' not in data and 'files' in data and len(data['files']) > 0:
             data['fullname'] = data['files'][0].name
+        elif isinstance(data.get('fullname'), list) and data['fullname']:
+            data['fullname'] = data['fullname'][0]
+
+        try:
+            data['fullname'] = sanitize_filename(data['fullname'])
+        except (KeyError, ValueError) as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         if 'name' not in data:
             data['name'], data['version'], data['architecture'] = Package.normalized_name(data['fullname'])
@@ -229,7 +236,12 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
             except ValidationError as exc:
                 return {'error': exc.messages[0] if exc.messages else gettext('Invalid file type')}
 
-            name, version, architecture = Package.normalized_name(file_.name)
+            try:
+                safe_fullname = sanitize_filename(file_.name)
+            except ValueError as exc:
+                return {'error': str(exc)}
+
+            name, version, architecture = Package.normalized_name(safe_fullname)
             if not name:
                 package_path = save_tempfile(file_)
                 response = tasks.package_metadata.apply_async(
@@ -247,7 +259,7 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
 
             try:
                 pkg = Package.objects.create(
-                    fullname=file_.name,
+                    fullname=safe_fullname,
                     name=name,
                     version=version,
                     architecture=architecture,
@@ -256,7 +268,7 @@ class PackageSetViewSet(DatabaseCheckMixin, viewsets.ModelViewSet, MigasViewSet,
                     file_=file_,
                 )
             except IntegrityError:
-                return {'error': gettext('Package %s is duplicated in store %s') % (file_.name, store.name)}
+                return {'error': gettext('Package %s is duplicated in store %s') % (safe_fullname, store.name)}
 
             new_pkgs.append(str(pkg.id))
 

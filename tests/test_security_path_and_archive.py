@@ -9,7 +9,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from migasfree.api_v4.api.packages import upload_server_package, upload_server_set
-from migasfree.core.models import Package, Platform, Project, Store
+from migasfree.core.models import Deployment, Package, Platform, Project, Store
+from migasfree.core.pms import tasks as pms_tasks
 from migasfree.core.pms.wpt import Wpt
 from migasfree.core.validators import MimetypeValidator
 from migasfree.utils import safe_join, sanitize_filename, save_tempfile
@@ -63,6 +64,44 @@ class TestPackageAndValidatorPaths(TestCase):
             with self.assertRaises(ValueError):
                 Package.handle_uploaded_file(f, outside)
             self.assertFalse(os.path.exists(outside))
+
+            # Cross-store / cross-project escape inside MIGASFREE_PUBLIC_DIR must also fail
+            store_a = os.path.join(tmp, 'proj_a', 'stores', 'store_a')
+            store_b = os.path.join(tmp, 'proj_b', 'stores', 'store_b')
+            os.makedirs(store_a)
+            os.makedirs(store_b)
+            target_b = os.path.join(store_b, 'evil.deb')
+            with self.assertRaises(ValueError):
+                Package.handle_uploaded_file(f, target_b, allowed_base=store_a)
+            self.assertFalse(os.path.exists(target_b))
+
+    def test_package_manager_create_rejects_traversal_fullname(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_PUBLIC_DIR=tmp):
+            platform = Platform.objects.create(name='PkgPathLinux')
+            project = Project.objects.create(name='pkgproj', pms='apt', architecture='amd64', platform=platform)
+            store = Store.objects.create(name='My Store', project=project)
+            f = SimpleUploadedFile('ok.deb', b'data')
+            with self.assertRaises(ValueError):
+                Package.objects.create('../escape.deb', 'escape', '1.0', 'amd64', project, store, file_=f)
+
+    def test_pms_symlink_and_payload_use_store_slug_and_safe_join(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                pms_tasks.symlink(tmp, '../stores/org', '../evil.deb')
+
+            platform = Platform.objects.create(name='DeploySlugLinux')
+            project = Project.objects.create(name='slugproj', pms='apt', architecture='amd64', platform=platform)
+            store = Store.objects.create(name='Custom Store Name', project=project)
+            deploy = Deployment.objects.create(name='dep1', project=project)
+            pkg = Package.objects.create('demo_1.0_amd64.deb', 'demo', '1.0', 'amd64', project, store)
+            deploy.available_packages.add(pkg)
+            payload = deploy.get_repository_metadata_payload()
+            self.assertEqual(payload['available_packages'][0]['store']['slug'], store.slug)
+
+            with patch.object(pms_tasks, 'MIGASFREE_PUBLIC_DIR', tmp), self.assertRaises(ValueError):
+                pms_tasks.remove_repository_metadata(
+                    {'project': {'slug': project.slug, 'pms': 'apt'}, 'slug': '../../escape'}
+                )
 
     def test_mimetype_validator_uses_temp_file_and_rewinds(self):
         with tempfile.TemporaryDirectory() as tmp, override_settings(MIGASFREE_TMP_DIR=tmp):

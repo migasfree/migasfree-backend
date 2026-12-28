@@ -18,11 +18,10 @@
 Package admin classes (Package, PackageSet).
 """
 
-import os
-
 from django.contrib import admin
 from django.db.models import Prefetch
 
+from ...utils import sanitize_filename
 from ..forms import PackageForm
 from ..models import Deployment, Package, PackageSet, Store
 
@@ -49,11 +48,14 @@ class PackageAdmin(admin.ModelAdmin):
         )
 
     def save_model(self, request, obj, form, change):
-        package_file = request.FILES['package_file']
+        package_file = request.FILES.get('package_file')
+        obj.fullname = sanitize_filename(obj.fullname)
         if obj.id:
             if obj.store and package_file:
                 Package.handle_uploaded_file(
-                    package_file, os.path.join(Store.path(obj.project.slug, obj.store.slug), obj.fullname)
+                    package_file,
+                    Package.path(obj.project.slug, obj.store.slug, obj.fullname),
+                    allowed_base=Store.path(obj.project.slug, obj.store.slug),
                 )
             super().save_model(request, obj, form, change)
         else:
