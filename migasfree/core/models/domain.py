@@ -15,7 +15,6 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 from django.db import models, transaction
-from django.db.models import Q
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.template.defaultfilters import slugify
@@ -66,20 +65,50 @@ class Domain(models.Model, MigasLink):
 
     @staticmethod
     def process(attributes):
+        if not attributes:
+            return []
+
         property_set, _ = Property.objects.get_or_create(
             prefix='DMN', sort='server', defaults={'name': 'DOMAIN', 'kind': 'L'}
         )
 
+        attr_set = set(attributes)
+        domains = list(Domain.objects.values_list('id', 'name'))
+        if not domains:
+            return []
+
+        inc_map = {}
+        for domain_id, attribute_id in Domain.included_attributes.through.objects.values_list(
+            'domain_id', 'attribute_id'
+        ):
+            inc_map.setdefault(domain_id, set()).add(attribute_id)
+
+        exc_map = {}
+        for domain_id, attribute_id in Domain.excluded_attributes.through.objects.values_list(
+            'domain_id', 'attribute_id'
+        ):
+            exc_map.setdefault(domain_id, set()).add(attribute_id)
+
+        matched_names = [
+            name
+            for domain_id, name in domains
+            if (inc_map.get(domain_id, set()) & attr_set) and exc_map.get(domain_id, set()).isdisjoint(attr_set)
+        ]
+        if not matched_names:
+            return []
+
+        existing_attrs = dict(
+            Attribute.objects.filter(property_att=property_set, value__in=matched_names).values_list('value', 'id')
+        )
+
         att_id = []
-        for item in Domain.objects.all():
-            for att_domain in (
-                Domain.objects.filter(id=item.id)
-                .filter(Q(included_attributes__id__in=attributes))
-                .filter(~Q(excluded_attributes__id__in=attributes))
-                .distinct()
-            ):
-                att = Attribute.objects.create(property_set, att_domain.name)
-                att_id.append(att.id)
+        for name in matched_names:
+            attr_id = existing_attrs.get(name)
+            if attr_id is None:
+                att = Attribute.objects.create(property_set, name)
+                attr_id = att.id
+                existing_attrs[name] = attr_id
+            att_id.append(attr_id)
 
         return att_id
 

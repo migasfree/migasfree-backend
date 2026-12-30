@@ -18,7 +18,6 @@ import contextlib
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q
 from django.db.models.signals import m2m_changed, pre_delete, pre_save
 from django.dispatch import receiver
 from django.utils.translation import gettext
@@ -134,28 +133,39 @@ class AttributeSet(models.Model, MigasLink):
 
     @staticmethod
     def sets_dependencies():
-        sets = {}
-        for item in AttributeSet.objects.filter(enabled=True):
-            sets[item.id] = []
+        enabled_sets = list(AttributeSet.objects.filter(enabled=True).values_list('id', 'name'))
+        if not enabled_sets:
+            return {}
 
-            for subset in (
-                item.included_attributes.filter(~Q(value__iexact='All Systems'))
-                .filter(property_att__prefix='SET')
-                .filter(~Q(value=item.name))
-            ):
-                sets[item.id].append(AttributeSet.objects.get(name=subset.value).id)
+        sets = {sid: [] for sid, _ in enabled_sets}
+        id_to_name = dict(enabled_sets)
+        name_to_id = {name: sid for sid, name in enabled_sets}
 
-            for subset in (
-                item.excluded_attributes.filter(~Q(value__iexact='All Systems'))
-                .filter(property_att__prefix='SET')
-                .filter(~Q(value=item.name))
-            ):
-                sets[item.id].append(AttributeSet.objects.get(name=subset.value).id)
+        for through_model in (AttributeSet.included_attributes.through, AttributeSet.excluded_attributes.through):
+            rows = (
+                through_model.objects.filter(
+                    attributeset_id__in=sets.keys(),
+                    attribute__property_att__prefix='SET',
+                )
+                .exclude(attribute__value__iexact='All Systems')
+                .values_list('attributeset_id', 'attribute__value')
+            )
+            for sid, value in rows:
+                if value == id_to_name[sid]:
+                    continue
+                dep_id = name_to_id.get(value)
+                if dep_id is None:
+                    dep_id = AttributeSet.objects.get(name=value).id
+                    name_to_id[value] = dep_id
+                sets[sid].append(dep_id)
 
         return sets
 
     @staticmethod
     def process(attributes):
+        if not attributes:
+            return []
+
         property_set = Property.objects.get(prefix='SET', sort='basic')
 
         depends = AttributeSet.sets_dependencies()
@@ -163,18 +173,45 @@ class AttributeSet(models.Model, MigasLink):
         with contextlib.suppress(ValueError):
             sets = sort_depends(depends)
 
+        if not sets:
+            return []
+
+        id_to_name = dict(AttributeSet.objects.filter(id__in=sets).values_list('id', 'name'))
+
+        inc_map = {}
+        for sid, attr_id in AttributeSet.included_attributes.through.objects.filter(
+            attributeset_id__in=sets
+        ).values_list('attributeset_id', 'attribute_id'):
+            inc_map.setdefault(sid, set()).add(attr_id)
+
+        exc_map = {}
+        for sid, attr_id in AttributeSet.excluded_attributes.through.objects.filter(
+            attributeset_id__in=sets
+        ).values_list('attributeset_id', 'attribute_id'):
+            exc_map.setdefault(sid, set()).add(attr_id)
+
+        existing_attrs = dict(Attribute.objects.filter(property_att=property_set).values_list('value', 'id'))
+        attr_set = set(attributes)
+
         att_id = []
         for item in sets:
-            for att_set in (
-                AttributeSet.objects.filter(id=item)
-                .filter(Q(included_attributes__id__in=attributes))
-                .filter(~Q(excluded_attributes__id__in=attributes))
-                .distinct()
-            ):
-                att = Attribute.objects.create(property_set, att_set.name)
-                att_id.append(att.id)
-                # IMPORTANT: appends attribute to attribute list
-                attributes.append(att.id)
+            inc = inc_map.get(item)
+            if not inc or not (inc & attr_set):
+                continue
+            if not exc_map.get(item, set()).isdisjoint(attr_set):
+                continue
+
+            name = id_to_name[item]
+            set_attr_id = existing_attrs.get(name)
+            if set_attr_id is None:
+                att = Attribute.objects.create(property_set, name)
+                set_attr_id = att.id
+                existing_attrs[name] = set_attr_id
+
+            att_id.append(set_attr_id)
+            attr_set.add(set_attr_id)
+            # IMPORTANT: appends attribute to attribute list
+            attributes.append(set_attr_id)
 
         return att_id
 

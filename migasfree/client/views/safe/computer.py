@@ -62,6 +62,7 @@ logger = logging.getLogger('migasfree')
 @throttle_classes([UserRateThrottle])
 class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
     serializer_class = serializers.ComputerCreateSerializer
+
     @extend_schema(
         description='Creates or updates a computer (requires JWT auth)',
         request={
@@ -323,24 +324,33 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         user = get_user_or_create(claims.get('sync_user'), claims.get('sync_fullname'), claims.get('ip_address'))
         user.update_fullname(claims.get('sync_fullname'))
 
-        computer.sync_attributes.clear()
+        # Accumulate all attribute IDs and write M2M once via .set()
+        attr_ids = []
 
         # features
+        client_properties = {
+            prop.prefix: prop for prop in Property.objects.filter(prefix__in=sync_attributes.keys(), sort='client')
+        }
         for prefix, value in sync_attributes.items():
-            client_property = Property.objects.filter(prefix=prefix).first()
-            if client_property and client_property.sort == 'client':
-                computer.sync_attributes.add(*Attribute.process_kind_property(client_property, value))
+            client_property = client_properties.get(prefix)
+            if client_property:
+                attr_ids.extend(Attribute.process_kind_property(client_property, value))
+
+        # tags (load once with property_att to match get_all_attributes() semantics)
+        all_tags = list(computer.tags.select_related('property_att'))
+        all_tag_ids = [tag.id for tag in all_tags]
 
         # Domain attribute
-        computer.sync_attributes.add(*Domain.process(computer.get_all_attributes()))
+        attr_ids.extend(Domain.process(all_tag_ids + attr_ids))
 
-        # tags
-        for tag in computer.tags.filter(property_att__enabled=True):
-            computer.sync_attributes.add(*Attribute.process_kind_property(tag.property_att, tag.value))
+        # enabled tags
+        for tag in all_tags:
+            if tag.property_att.enabled:
+                attr_ids.extend(Attribute.process_kind_property(tag.property_att, tag.value))
 
         # basic attributes
-        computer.sync_attributes.add(
-            *BasicAttribute.process(
+        attr_ids.extend(
+            BasicAttribute.process(
                 id=computer.id,
                 ip_address=claims.get('ip_address'),
                 project=computer.project.name,
@@ -351,7 +361,9 @@ class SafeComputerViewSet(SafeConnectionMixin, viewsets.ViewSet):
         )
 
         # attribute sets
-        computer.sync_attributes.add(*AttributeSet.process(computer.get_all_attributes()))
+        attr_ids.extend(AttributeSet.process(all_tag_ids + attr_ids))
+
+        computer.sync_attributes.set(set(attr_ids))
 
         models.Computer.objects.filter(pk=computer.pk).update(
             uuid=new_uuid,
