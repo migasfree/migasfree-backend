@@ -126,35 +126,34 @@ class Property(models.Model, MigasLink):
     def enabled_client_properties(attributes):
         from .singularity import Singularity
 
-        client_properties = []
-        for item in Property.objects.filter(enabled=True, sort='client'):
+        properties = list(Property.objects.filter(enabled=True, sort='client'))
+        if not properties:
+            return []
+
+        singularities_by_property = {}
+        attr_ids = list(attributes) if attributes else []
+        if attr_ids:
+            property_ids = [item.id for item in properties]
             singularities = (
                 Singularity.objects.filter(
-                    property_att__id=item.id,
+                    property_att_id__in=property_ids,
                     enabled=True,
-                    included_attributes__id__in=attributes,
+                    included_attributes__id__in=attr_ids,
                 )
-                .filter(~models.Q(excluded_attributes__id__in=attributes))
-                .order_by('-priority')
+                .exclude(excluded_attributes__id__in=attr_ids)
+                .order_by('property_att_id', '-priority', 'id')
             )
-            if singularities.count():
-                client_properties.append(
-                    {
-                        'prefix': item.prefix,
-                        'language': singularities.first().get_language_display(),
-                        'code': singularities.first().code,
-                    }
-                )
-            else:
-                client_properties.append(
-                    {
-                        'prefix': item.prefix,
-                        'language': item.get_language_display(),
-                        'code': item.code,
-                    }
-                )
+            for singularity in singularities:
+                singularities_by_property.setdefault(singularity.property_att_id, singularity)
 
-        return client_properties
+        return [
+            {
+                'prefix': item.prefix,
+                'language': (selected := singularities_by_property.get(item.id, item)).get_language_display(),
+                'code': selected.code,
+            }
+            for item in properties
+        ]
 
     class Meta:
         app_label = 'core'
