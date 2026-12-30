@@ -35,7 +35,9 @@ def schedule():
 
 @pytest.fixture
 def deployment(project, schedule):
-    return Deployment.objects.create(start_date=datetime.now(), project=project, schedule=schedule)
+    return Deployment.objects.create(
+        name='Test Deployment', start_date=datetime.now(), project=project, schedule=schedule
+    )
 
 
 @pytest.fixture

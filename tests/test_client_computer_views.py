@@ -205,7 +205,7 @@ class TestHardwareComputerViewSet(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         res_data = response.json()
         self.assertEqual(res_data['status'], 'online')
-        self.assertEqual(res_data['id'], self.computer.pk)
+        self.assertEqual(res_data['name'], 'PC-TEST')
         self.assertEqual(res_data['services'], ['ssh', 'vnc'])
         self.assertEqual(res_data['relay'], 'wss://relay.example.com/tunnel')
         mock_get.assert_called_once()
