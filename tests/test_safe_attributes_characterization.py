@@ -20,6 +20,11 @@ from migasfree.core.models import (
 )
 
 
+def _real_queries(ctx):
+    """Exclude EXPLAIN queries injected by django-silk in development settings."""
+    return [q for q in ctx if not q['sql'].lstrip().upper().startswith('EXPLAIN ')]
+
+
 def create_base_properties():
     set_prop = Property.objects.create(prefix='SET', name='Attribute Set', enabled=True, kind='N', sort='basic')
     all_systems = Attribute.objects.create(set_prop, 'All Systems')
@@ -209,20 +214,22 @@ class TestAttributeSetProcessCharacterization(TestCase):
         with CaptureQueriesContext(connection) as cold_ctx:
             first = AttributeSet.process([self.net_a.id])
         self.assertEqual(len(first), 3)
+        cold_queries = _real_queries(cold_ctx)
         self.assertLessEqual(
-            len(cold_ctx),
+            len(cold_queries),
             5,
-            f'Expected <= 5 SQL queries on cold AttributeSet.process(), got {len(cold_ctx)}',
+            f'Expected <= 5 SQL queries on cold AttributeSet.process(), got {len(cold_queries)}',
         )
 
         # Second call reuses the cached plan (0 SQL queries)
         with CaptureQueriesContext(connection) as warm_ctx:
             second = AttributeSet.process([self.net_a.id])
         self.assertEqual(first, second)
+        warm_queries = _real_queries(warm_ctx)
         self.assertEqual(
-            len(warm_ctx),
+            len(warm_queries),
             0,
-            f'Expected 0 SQL queries on warm AttributeSet.process(), got {len(warm_ctx)}',
+            f'Expected 0 SQL queries on warm AttributeSet.process(), got {len(warm_queries)}',
         )
 
 
@@ -291,10 +298,11 @@ class TestBasicAttributeProcessCharacterization(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             ids = BasicAttribute.process(**kwargs)
         self.assertEqual(len(ids), 6)
+        real_queries = _real_queries(ctx)
         self.assertLessEqual(
-            len(ctx),
+            len(real_queries),
             7,
-            f'Expected <= 7 SQL queries in BasicAttribute.process(), got {len(ctx)}',
+            f'Expected <= 7 SQL queries in BasicAttribute.process(), got {len(real_queries)}',
         )
 
 

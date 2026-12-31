@@ -5,6 +5,11 @@ from django.test.utils import CaptureQueriesContext
 from migasfree.core.models import Attribute, Property, Singularity
 
 
+def _real_queries(ctx):
+    """Exclude EXPLAIN queries injected by django-silk in development settings."""
+    return [q for q in ctx if not q['sql'].lstrip().upper().startswith('EXPLAIN ')]
+
+
 class TestEnabledClientProperties(TestCase):
     def setUp(self):
         self.lang_bash = Property._meta.get_field('language').choices[0][0]
@@ -235,7 +240,7 @@ class TestEnabledClientProperties(TestCase):
             result = Property.enabled_client_properties([self.attr_inc_1.id])
 
         self.assertEqual(len(result), 13)
-        self.assertLessEqual(len(ctx), 2)
+        self.assertLessEqual(len(_real_queries(ctx)), 2)
 
     def test_singularity_without_included_attributes_never_matches(self):
         Singularity.objects.create(
