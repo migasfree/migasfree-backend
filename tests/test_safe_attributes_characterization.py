@@ -11,6 +11,7 @@ from migasfree.client.views.safe.computer import SafeComputerViewSet
 from migasfree.core.models import (
     Attribute,
     AttributeSet,
+    BasicAttribute,
     Domain,
     Platform,
     Project,
@@ -133,6 +134,168 @@ class TestAttributeSetProcessCharacterization(TestCase):
         first = set(AttributeSet.process([self.net_a.id, self.all_systems.id]))
         second = set(AttributeSet.process([self.net_a.id, self.all_systems.id]))
         self.assertEqual(first, second)
+
+    def test_process_appends_matched_set_ids_to_input_list(self):
+        attrs = [self.net_a.id]
+        result = AttributeSet.process(attrs)
+        self.assertTrue(result)
+        for set_attr_id in result:
+            self.assertIn(set_attr_id, attrs)
+
+    def test_cache_invalidation_on_create_include_exclude_remove_disable_rename_delete(self):
+        # Warm cache
+        initial = set(
+            Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id])).values_list('value', flat=True)
+        )
+        self.assertEqual(initial, set())
+
+        # Create + include
+        dyn = AttributeSet.objects.create(name='DynSet', enabled=True)
+        dyn.included_attributes.add(self.net_b)
+        matched = set(
+            Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id])).values_list('value', flat=True)
+        )
+        self.assertEqual(matched, {'DynSet'})
+
+        # Exclude overrides include
+        dyn.excluded_attributes.add(self.os_old)
+        matched = set(
+            Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id, self.os_old.id])).values_list(
+                'value', flat=True
+            )
+        )
+        self.assertEqual(matched, set())
+
+        # Rename
+        dyn.name = 'DynSetRenamed'
+        dyn.save()
+        matched = set(
+            Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id])).values_list('value', flat=True)
+        )
+        self.assertEqual(matched, {'DynSetRenamed'})
+
+        # Disable
+        dyn.enabled = False
+        dyn.save()
+        matched = set(
+            Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id])).values_list('value', flat=True)
+        )
+        self.assertEqual(matched, set())
+
+        # Re-enable, then remove included attribute
+        dyn.enabled = True
+        dyn.save()
+        self.assertEqual(
+            set(Attribute.objects.filter(id__in=AttributeSet.process([self.net_b.id])).values_list('value', flat=True)),
+            {'DynSetRenamed'},
+        )
+        dyn.included_attributes.remove(self.net_b)
+        self.assertEqual(AttributeSet.process([self.net_b.id]), [])
+
+        # Re-add, then clear included attributes
+        dyn.included_attributes.add(self.net_b)
+        self.assertEqual(len(AttributeSet.process([self.net_b.id])), 1)
+        dyn.included_attributes.clear()
+        self.assertEqual(AttributeSet.process([self.net_b.id]), [])
+
+        # Re-add, then delete set
+        dyn.included_attributes.add(self.net_b)
+        self.assertEqual(len(AttributeSet.process([self.net_b.id])), 1)
+        dyn.delete()
+        self.assertEqual(AttributeSet.process([self.net_b.id]), [])
+
+    def test_attribute_set_process_query_count(self):
+        # First call builds the plan from DB (deduplicated: <= 5 queries)
+        with CaptureQueriesContext(connection) as cold_ctx:
+            first = AttributeSet.process([self.net_a.id])
+        self.assertEqual(len(first), 3)
+        self.assertLessEqual(
+            len(cold_ctx),
+            5,
+            f'Expected <= 5 SQL queries on cold AttributeSet.process(), got {len(cold_ctx)}',
+        )
+
+        # Second call reuses the cached plan (0 SQL queries)
+        with CaptureQueriesContext(connection) as warm_ctx:
+            second = AttributeSet.process([self.net_a.id])
+        self.assertEqual(first, second)
+        self.assertEqual(
+            len(warm_ctx),
+            0,
+            f'Expected 0 SQL queries on warm AttributeSet.process(), got {len(warm_ctx)}',
+        )
+
+
+class TestBasicAttributeProcessCharacterization(TestCase):
+    def setUp(self):
+        self.set_prop, self.all_systems = create_base_properties()
+
+    def test_creates_all_basic_attributes_and_is_idempotent(self):
+        kwargs = {
+            'id': 42,
+            'description': 'pc-42',
+            'platform': 'Linux',
+            'ip_address': '10.0.0.42',
+            'project': 'Acme',
+            'user': 'alice',
+        }
+        first_ids = BasicAttribute.process(**kwargs)
+        pairs = set(Attribute.objects.filter(id__in=first_ids).values_list('property_att__prefix', 'value'))
+        self.assertEqual(
+            pairs,
+            {
+                ('SET', 'All Systems'),
+                ('CID', '42'),
+                ('PLT', 'Linux'),
+                ('IP', '10.0.0.42'),
+                ('PRJ', 'Acme'),
+                ('USR', 'alice'),
+            },
+        )
+        cid_attr = Attribute.objects.get(property_att__prefix='CID', value='42')
+        self.assertEqual(cid_attr.description, 'pc-42')
+
+        # Updating description should persist on the existing CID attribute
+        kwargs['description'] = 'pc-42-updated'
+        second_ids = BasicAttribute.process(**kwargs)
+        self.assertEqual(set(first_ids), set(second_ids))
+        cid_attr.refresh_from_db()
+        self.assertEqual(cid_attr.description, 'pc-42-updated')
+
+    def test_respects_disabled_basic_property(self):
+        Property.objects.filter(prefix='USR').update(enabled=False)
+        ids = BasicAttribute.process(
+            id=7,
+            description='pc-7',
+            platform='Linux',
+            ip_address='10.0.0.7',
+            project='Acme',
+            user='bob',
+        )
+        prefixes = set(Attribute.objects.filter(id__in=ids).values_list('property_att__prefix', flat=True))
+        self.assertNotIn('USR', prefixes)
+        self.assertIn('CID', prefixes)
+
+    def test_basic_attribute_process_query_count(self):
+        kwargs = {
+            'id': 99,
+            'description': 'pc-99',
+            'platform': 'Linux',
+            'ip_address': '10.0.0.99',
+            'project': 'Acme',
+            'user': 'carol',
+        }
+        # Warm rows so get_or_create hits the fast SELECT path
+        BasicAttribute.process(**kwargs)
+
+        with CaptureQueriesContext(connection) as ctx:
+            ids = BasicAttribute.process(**kwargs)
+        self.assertEqual(len(ids), 6)
+        self.assertLessEqual(
+            len(ctx),
+            7,
+            f'Expected <= 7 SQL queries in BasicAttribute.process(), got {len(ctx)}',
+        )
 
 
 class TestSafeAttributesEndpointCharacterization(TestCase):

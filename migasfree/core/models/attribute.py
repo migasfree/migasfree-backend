@@ -326,14 +326,14 @@ class BasicAttribute(Attribute):
         basic_attributes = []
 
         if 'SET' in properties:
-            obj = Attribute.objects.get(property_att__prefix='SET', value='All Systems')
+            obj = Attribute.objects.get(property_att_id=properties['SET'], value='All Systems')
 
             basic_attributes.append(obj.id)
 
         if 'CID' in properties and 'id' in kwargs:
             description = f'{kwargs["description"]}'
             obj, _ = Attribute.objects.get_or_create(
-                property_att=Property.objects.get(pk=properties['CID']),
+                property_att_id=properties['CID'],
                 value=str(kwargs['id']),
                 defaults={'description': description},
             )
@@ -341,27 +341,19 @@ class BasicAttribute(Attribute):
             basic_attributes.append(obj.id)
 
         if 'PLT' in properties and 'platform' in kwargs:
-            obj, _ = Attribute.objects.get_or_create(
-                property_att=Property.objects.get(pk=properties['PLT']), value=kwargs['platform']
-            )
+            obj, _ = Attribute.objects.get_or_create(property_att_id=properties['PLT'], value=kwargs['platform'])
             basic_attributes.append(obj.id)
 
         if 'IP' in properties and 'ip_address' in kwargs:
-            obj, _ = Attribute.objects.get_or_create(
-                property_att=Property.objects.get(pk=properties['IP']), value=kwargs['ip_address']
-            )
+            obj, _ = Attribute.objects.get_or_create(property_att_id=properties['IP'], value=kwargs['ip_address'])
             basic_attributes.append(obj.id)
 
         if 'PRJ' in properties and 'project' in kwargs:
-            obj, _ = Attribute.objects.get_or_create(
-                property_att=Property.objects.get(pk=properties['PRJ']), value=kwargs['project']
-            )
+            obj, _ = Attribute.objects.get_or_create(property_att_id=properties['PRJ'], value=kwargs['project'])
             basic_attributes.append(obj.id)
 
         if 'USR' in properties and 'user' in kwargs:
-            obj, _ = Attribute.objects.get_or_create(
-                property_att=Property.objects.get(pk=properties['USR']), value=kwargs['user']
-            )
+            obj, _ = Attribute.objects.get_or_create(property_att_id=properties['USR'], value=kwargs['user'])
             basic_attributes.append(obj.id)
 
         return basic_attributes

@@ -15,16 +15,42 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 import contextlib
+import threading
+import uuid
 
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.signals import m2m_changed, pre_delete, pre_save
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from ...utils import sort_depends
 from . import Attribute, MigasLink, Property
+
+_PROCESS_CACHE_VERSION_KEY = 'attributeset:process:version'
+_PROCESS_CACHE_LOCK = threading.Lock()
+_PROCESS_CACHE_STATE = {'version': None, 'plan': None}
+
+
+def _get_process_cache_version():
+    try:
+        version = cache.get(_PROCESS_CACHE_VERSION_KEY)
+        if version is None:
+            version = uuid.uuid4().hex
+            cache.set(_PROCESS_CACHE_VERSION_KEY, version, timeout=None)
+        return version
+    except Exception:
+        return None
+
+
+def _invalidate_process_cache():
+    with _PROCESS_CACHE_LOCK:
+        _PROCESS_CACHE_STATE['version'] = None
+        _PROCESS_CACHE_STATE['plan'] = None
+    with contextlib.suppress(Exception):
+        cache.set(_PROCESS_CACHE_VERSION_KEY, uuid.uuid4().hex, timeout=None)
 
 
 class AttributeSetManager(models.Manager):
@@ -162,56 +188,122 @@ class AttributeSet(models.Model, MigasLink):
         return sets
 
     @staticmethod
+    def _build_process_plan():
+        property_set = Property.objects.get(prefix='SET', sort='basic')
+        enabled_sets = list(AttributeSet.objects.filter(enabled=True).values_list('id', 'name'))
+        if not enabled_sets:
+            return {
+                'property_set_id': property_set.id,
+                'sets': (),
+                'id_to_name': {},
+                'inc_map': {},
+                'exc_map': {},
+                'existing_attrs': {},
+            }
+
+        id_to_name = dict(enabled_sets)
+        name_to_id = {name: sid for sid, name in enabled_sets}
+        enabled_ids = tuple(id_to_name.keys())
+        depends = {sid: [] for sid in enabled_ids}
+
+        existing_attrs = dict(Attribute.objects.filter(property_att_id=property_set.id).values_list('value', 'id'))
+        set_attr_id_to_name = {aid: val for val, aid in existing_attrs.items() if val.lower() != 'all systems'}
+
+        inc_map = {}
+        for sid, attr_id in AttributeSet.included_attributes.through.objects.filter(
+            attributeset_id__in=enabled_ids
+        ).values_list('attributeset_id', 'attribute_id'):
+            inc_map.setdefault(sid, set()).add(attr_id)
+            set_name = set_attr_id_to_name.get(attr_id)
+            if set_name and set_name != id_to_name[sid]:
+                dep_id = name_to_id.get(set_name)
+                if dep_id is None:
+                    dep_id = AttributeSet.objects.get(name=set_name).id
+                    name_to_id[set_name] = dep_id
+                depends[sid].append(dep_id)
+
+        exc_map = {}
+        for sid, attr_id in AttributeSet.excluded_attributes.through.objects.filter(
+            attributeset_id__in=enabled_ids
+        ).values_list('attributeset_id', 'attribute_id'):
+            exc_map.setdefault(sid, set()).add(attr_id)
+            set_name = set_attr_id_to_name.get(attr_id)
+            if set_name and set_name != id_to_name[sid]:
+                dep_id = name_to_id.get(set_name)
+                if dep_id is None:
+                    dep_id = AttributeSet.objects.get(name=set_name).id
+                    name_to_id[set_name] = dep_id
+                depends[sid].append(dep_id)
+
+        sets = ()
+        with contextlib.suppress(ValueError):
+            sets = tuple(sort_depends(depends))
+
+        return {
+            'property_set_id': property_set.id,
+            'sets': sets,
+            'id_to_name': id_to_name,
+            'inc_map': {sid: frozenset(ids) for sid, ids in inc_map.items()},
+            'exc_map': {sid: frozenset(ids) for sid, ids in exc_map.items()},
+            'existing_attrs': existing_attrs,
+        }
+
+    @staticmethod
+    def _get_process_plan():
+        version = _get_process_cache_version()
+        if version is not None:
+            with _PROCESS_CACHE_LOCK:
+                if _PROCESS_CACHE_STATE['version'] == version and _PROCESS_CACHE_STATE['plan'] is not None:
+                    return _PROCESS_CACHE_STATE['plan']
+
+        plan = AttributeSet._build_process_plan()
+        if version is not None:
+            with _PROCESS_CACHE_LOCK:
+                _PROCESS_CACHE_STATE['version'] = version
+                _PROCESS_CACHE_STATE['plan'] = plan
+        return plan
+
+    @staticmethod
     def process(attributes):
         if not attributes:
             return []
 
-        property_set = Property.objects.get(prefix='SET', sort='basic')
-
-        depends = AttributeSet.sets_dependencies()
-        sets = []
-        with contextlib.suppress(ValueError):
-            sets = sort_depends(depends)
-
+        plan = AttributeSet._get_process_plan()
+        sets = plan['sets']
         if not sets:
             return []
 
-        id_to_name = dict(AttributeSet.objects.filter(id__in=sets).values_list('id', 'name'))
-
-        inc_map = {}
-        for sid, attr_id in AttributeSet.included_attributes.through.objects.filter(
-            attributeset_id__in=sets
-        ).values_list('attributeset_id', 'attribute_id'):
-            inc_map.setdefault(sid, set()).add(attr_id)
-
-        exc_map = {}
-        for sid, attr_id in AttributeSet.excluded_attributes.through.objects.filter(
-            attributeset_id__in=sets
-        ).values_list('attributeset_id', 'attribute_id'):
-            exc_map.setdefault(sid, set()).add(attr_id)
-
-        existing_attrs = dict(Attribute.objects.filter(property_att=property_set).values_list('value', 'id'))
+        id_to_name = plan['id_to_name']
+        inc_map = plan['inc_map']
+        exc_map = plan['exc_map']
+        existing_attrs = plan['existing_attrs']
+        property_set_id = plan['property_set_id']
         attr_set = set(attributes)
+        created_missing = False
 
         att_id = []
         for item in sets:
             inc = inc_map.get(item)
             if not inc or not (inc & attr_set):
                 continue
-            if not exc_map.get(item, set()).isdisjoint(attr_set):
+            exc = exc_map.get(item)
+            if exc and not exc.isdisjoint(attr_set):
                 continue
 
             name = id_to_name[item]
             set_attr_id = existing_attrs.get(name)
             if set_attr_id is None:
-                att = Attribute.objects.create(property_set, name)
+                att = Attribute.objects.create(Property.objects.get(pk=property_set_id), name)
                 set_attr_id = att.id
-                existing_attrs[name] = set_attr_id
+                created_missing = True
 
             att_id.append(set_attr_id)
             attr_set.add(set_attr_id)
             # IMPORTANT: appends attribute to attribute list
             attributes.append(set_attr_id)
+
+        if created_missing:
+            _invalidate_process_cache()
 
         return att_id
 
@@ -266,3 +358,24 @@ def prevent_circular_dependencies(sender, instance, action, reverse, model, pk_s
 
             review = list(AttributeSet.objects.filter(id__in=list(depends.keys())).values_list('name', flat=True))
             raise ValidationError(_('Review circular dependencies: %s') % ', '.join(review)) from e
+
+
+@receiver(post_save, sender=AttributeSet)
+@receiver(post_delete, sender=AttributeSet)
+def invalidate_process_cache_on_set_change(sender, instance, **kwargs):
+    _invalidate_process_cache()
+
+
+@receiver(m2m_changed, sender=AttributeSet.included_attributes.through)
+@receiver(m2m_changed, sender=AttributeSet.excluded_attributes.through)
+def invalidate_process_cache_on_m2m_change(sender, action, **kwargs):
+    if action in ('post_add', 'post_remove', 'post_clear'):
+        _invalidate_process_cache()
+
+
+@receiver(post_save, sender=Attribute)
+@receiver(post_delete, sender=Attribute)
+def invalidate_process_cache_on_set_attribute_change(sender, instance, **kwargs):
+    plan = _PROCESS_CACHE_STATE['plan']
+    if plan is not None and instance.property_att_id == plan['property_set_id']:
+        _invalidate_process_cache()
